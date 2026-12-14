@@ -40,8 +40,6 @@ function New-AppIconBitmap([int]$Size, [bool]$Paused = $false)
     $card = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 248, 250, 255))
     $accent = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 91, 140, 255))
     $detail = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 53, 78, 117))
-    $notification = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 255, 151, 76))
-
     Fill-RoundedRectangle $graphics $background (0.25 * $unit) (0.25 * $unit) (15.5 * $unit) (15.5 * $unit) (3.25 * $unit)
     Fill-RoundedRectangle $graphics $card (2.35 * $unit) (3.05 * $unit) (11.1 * $unit) (10.05 * $unit) (1.35 * $unit)
     $graphics.FillRectangle(
@@ -69,28 +67,33 @@ function New-AppIconBitmap([int]$Size, [bool]$Paused = $false)
         8.85 * $unit,
         6.35 * $unit,
         6.35 * $unit)
-    $graphics.FillEllipse(
-        $notification,
-        9.45 * $unit,
-        9.45 * $unit,
-        5.15 * $unit,
-        5.15 * $unit)
     if ($Paused)
     {
+        $graphics.FillEllipse(
+            $detail,
+            9.45 * $unit,
+            9.45 * $unit,
+            5.15 * $unit,
+            5.15 * $unit)
         Fill-RoundedRectangle $graphics $card (10.65 * $unit) (10.55 * $unit) (0.9 * $unit) (3.0 * $unit) (0.35 * $unit)
         Fill-RoundedRectangle $graphics $card (12.45 * $unit) (10.55 * $unit) (0.9 * $unit) (3.0 * $unit) (0.35 * $unit)
     }
     else
     {
+        $graphics.FillEllipse(
+            $accent,
+            9.45 * $unit,
+            9.45 * $unit,
+            5.15 * $unit,
+            5.15 * $unit)
         Fill-RoundedRectangle $graphics $card (11.55 * $unit) (10.25 * $unit) (0.9 * $unit) (2.05 * $unit) (0.45 * $unit)
-        $graphics.FillEllipse($card, 11.55 * $unit, 12.75 * $unit, 0.9 * $unit, 0.9 * $unit)
+        Fill-RoundedRectangle $graphics $card (11.55 * $unit) (11.55 * $unit) (2.0 * $unit) (0.9 * $unit) (0.45 * $unit)
     }
 
     $background.Dispose()
     $card.Dispose()
     $accent.Dispose()
     $detail.Dispose()
-    $notification.Dispose()
     $graphics.Dispose()
     return $bitmap
 }
