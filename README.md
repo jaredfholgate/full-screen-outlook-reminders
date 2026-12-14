@@ -10,6 +10,25 @@ With a valid detected meeting link, the primary action is **Join meeting**. With
 
 The app is independent and unofficial. Although the author works for Microsoft, this app is not a Microsoft product and is not affiliated with, endorsed by, or supported by Microsoft.
 
+## Install from a release
+
+Requirements: Windows 10 or 11 and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+1. Open [the latest release](https://github.com/jaredfholgate/into-focus/releases/latest).
+1. Download `FullScreenOutlookReminders.exe`, `FullScreenOutlookReminders-win-x64.sha256`, and `THIRD-PARTY-NOTICES.txt`.
+1. Verify the downloaded files against the hashes in the `.sha256` file. Exit Into Focus from its tray menu before replacing an existing executable.
+1. Copy the executable and notice to `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run `FullScreenOutlookReminders.exe`.
+
+For a verified per-user install, download the checked-in [PowerShell installer](https://github.com/jaredfholgate/into-focus/blob/main/tools/Install-IntoFocus.ps1), review it, and run it from its downloaded folder:
+
+```powershell
+& .\Install-IntoFocus.ps1
+```
+
+Pass `-Version v0.2.0` to pin a release or `-NoStart` to install without starting the app. The script downloads only the canonical `jaredfholgate/into-focus` release assets, checks the published SHA-256 manifest, refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back file replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
+
+The executable is currently unsigned. Windows may show a SmartScreen or unknown-publisher warning; continue only after verifying the repository, release, and checksum. On first normal launch, Into Focus starts in the background and can enable **Start with Windows** in Settings. Existing settings, selected calendars, pause state, reminder markers, and WebView2 sign-in remain under `%LOCALAPPDATA%\FullScreenOutlookReminders`.
+
 ## Settings
 
 All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The internal executable, data-folder, startup, and mutex names remain unchanged so existing installations keep their settings and WebView2 sign-in. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
