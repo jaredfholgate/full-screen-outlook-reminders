@@ -84,8 +84,8 @@ public sealed class UpdateClientTests
     public void Parse_RejectsUnexpectedAssetHost()
     {
         var json = ReleaseJson("v1.2.3").Replace(
-            "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/",
-            "https://example.test/jaredfholgate/full-screen-outlook-reminders/releases/download/",
+            "https://github.com/jaredfholgate/into-focus/releases/download/",
+            "https://example.test/jaredfholgate/into-focus/releases/download/",
             StringComparison.Ordinal);
 
         Assert.Throws<InvalidDataException>(
@@ -165,11 +165,11 @@ public sealed class UpdateClientTests
 
     private static string ReleaseJson(string tag)
     {
-        var url = $"https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/{tag}";
+        var url = $"https://github.com/jaredfholgate/into-focus/releases/download/{tag}";
         return $$"""
             {
               "tag_name": "{{tag}}",
-              "html_url": "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/tag/{{tag}}",
+              "html_url": "https://github.com/jaredfholgate/into-focus/releases/tag/{{tag}}",
               "assets": [
                 { "name": "{{GitHubUpdateClient.ExecutableAsset}}", "browser_download_url": "{{url}}/{{GitHubUpdateClient.ExecutableAsset}}" },
                 { "name": "{{GitHubUpdateClient.NoticeAsset}}", "browser_download_url": "{{url}}/{{GitHubUpdateClient.NoticeAsset}}" },
@@ -180,7 +180,7 @@ public sealed class UpdateClientTests
     }
 
     private static string Download(string asset) =>
-        $"https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/{asset}";
+        $"https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/{asset}";
 
     private static string Hash(byte[] content) =>
         Convert.ToHexString(SHA256.HashData(content));

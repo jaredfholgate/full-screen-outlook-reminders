@@ -17,6 +17,7 @@ public partial class App : System.Windows.Application
     private WindowsStartupRegistration? startup;
     private CalendarReminderCoordinator? coordinator;
     private UpdateCoordinator? updates;
+    private ReminderSoundPlayer? reminderSounds;
     private TrayController? tray;
     private MainWindow? settingsWindow;
     private readonly ReminderWindowQueue reminders = new();
@@ -81,6 +82,7 @@ public partial class App : System.Windows.Application
         coordinator.ReminderReady += calendarEvent =>
             QueueReminder(calendarEvent, isManualPreview: false);
         updates = new UpdateCoordinator(dataPath);
+        reminderSounds = new ReminderSoundPlayer(dataPath);
         updates.TryCleanStaging();
 
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
@@ -95,7 +97,7 @@ public partial class App : System.Windows.Application
         {
             coordinator.ReportStartupError(ex.Message);
         }
-        settingsWindow = new MainWindow(coordinator, startup, updates);
+        settingsWindow = new MainWindow(coordinator, startup, updates, reminderSounds);
         SystemEvents.UserPreferenceChanged += ThemePreferenceChanged;
         tray = new TrayController(
             ShowSettings,
@@ -154,7 +156,7 @@ public partial class App : System.Windows.Application
         {
             try
             {
-                SystemSoundPlayer.Play(coordinator?.Settings.ReminderSound);
+                reminderSounds?.Play(coordinator?.Settings.ReminderSound);
             }
             catch (Exception ex)
             {
@@ -253,7 +255,7 @@ public partial class App : System.Windows.Application
         {
             System.Windows.MessageBox.Show(
                 "Dismiss or snooze the current reminder before installing an update.",
-                "Outlook reminders",
+                "Into Focus",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return false;
@@ -262,7 +264,7 @@ public partial class App : System.Windows.Application
         {
             System.Windows.MessageBox.Show(
                 "Finish or cancel Outlook sign-in before installing an update.",
-                "Outlook reminders",
+                "Into Focus",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return false;
@@ -368,6 +370,12 @@ public partial class App : System.Windows.Application
             start.AddMinutes(30),
             includeMeetingLink: !args.Contains(
                 "--demo-no-link",
+                StringComparer.OrdinalIgnoreCase) &&
+                !args.Contains(
+                    "--demo-no-item-link",
+                    StringComparer.OrdinalIgnoreCase),
+            includeOutlookLink: !args.Contains(
+                "--demo-no-item-link",
                 StringComparer.OrdinalIgnoreCase));
         var overlaps = new[]
         {
@@ -440,24 +448,30 @@ public partial class App : System.Windows.Application
             UpcomingMeetingCount = 10,
             IncludedResponseStatuses = ["Accepted"],
             AutomaticUpdateChecks = true,
+            ReminderSound = args.Contains(
+                "--preview-custom-sound",
+                StringComparer.OrdinalIgnoreCase)
+                ? "Custom"
+                : "BrightChime",
         });
         coordinator.ReportStatus("Synthetic visual preview.");
         coordinator.SetPreviewAccount(
             new OutlookAccountInfo("Alex Morgan", "alex.morgan@example.test"));
         updates = new UpdateCoordinator(dataPath);
+        reminderSounds = new ReminderSoundPlayer(dataPath);
         updates.SetPreviewState(new AvailableUpdate(
             new Version(1, 2, 3),
             "v1.2.3",
             new Uri(
-                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/tag/v1.2.3"),
+                "https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3"),
             new Uri(
-                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/FullScreenOutlookReminders.exe"),
+                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/FullScreenOutlookReminders.exe"),
             new Uri(
-                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/THIRD-PARTY-NOTICES.txt"),
+                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/THIRD-PARTY-NOTICES.txt"),
             new Uri(
-                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/FullScreenOutlookReminders-win-x64.sha256")));
+                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/FullScreenOutlookReminders-win-x64.sha256")));
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
-        settingsWindow = new MainWindow(coordinator, startup, updates);
+        settingsWindow = new MainWindow(coordinator, startup, updates, reminderSounds);
         var previewHeight = ArgumentInt(args, "--settings-height", 0);
         if (previewHeight > 0) settingsWindow.Height = previewHeight;
         var theme = string.Equals(
@@ -479,6 +493,11 @@ public partial class App : System.Windows.Application
         {
             settingsWindow.UpdateLayout();
             settingsWindow.ScrollSettingsToAccount();
+        }
+        else if (args.Contains("--settings-scroll-sound", StringComparer.OrdinalIgnoreCase))
+        {
+            settingsWindow.UpdateLayout();
+            settingsWindow.ScrollSettingsToSound();
         }
         if (ArgumentValue(args, "--settings-screenshot") is { } screenshotPath)
         {
@@ -523,6 +542,7 @@ public partial class App : System.Windows.Application
         exiting = true;
         tray?.Dispose();
         updates?.Dispose();
+        reminderSounds?.Dispose();
         autoUpgradeRetry?.Stop();
         coordinator?.Dispose();
         activeReminder?.Dispose();
@@ -544,7 +564,7 @@ public partial class App : System.Windows.Application
             if (process is not null) return true;
             System.Windows.MessageBox.Show(
                 "The meeting link could not be opened.",
-                "Outlook reminders",
+                "Into Focus",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             return false;
@@ -553,7 +573,7 @@ public partial class App : System.Windows.Application
         {
             System.Windows.MessageBox.Show(
                 $"The meeting link could not be opened.\n\n{ex.Message}",
-                "Outlook reminders",
+                "Into Focus",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             return false;
@@ -565,7 +585,8 @@ public partial class App : System.Windows.Application
         string subject,
         DateTimeOffset start,
         DateTimeOffset end,
-        bool includeMeetingLink = true) =>
+        bool includeMeetingLink = true,
+        bool includeOutlookLink = true) =>
         new(
             id,
             subject,
@@ -577,7 +598,7 @@ public partial class App : System.Windows.Application
             "Microsoft Teams",
             "Outlook reminder demo",
             includeMeetingLink ? "https://teams.microsoft.com/" : null,
-            "https://outlook.office.com/calendar");
+            includeOutlookLink ? "https://outlook.office.com/calendar" : null);
 
     private static void OpenOutlookLink(CalendarEvent calendarEvent)
     {
@@ -605,7 +626,9 @@ public partial class App : System.Windows.Application
         var paused = coordinator?.PauseStatus;
         tray?.UpdatePauseState(paused);
         if (settingsWindow is not null)
-            settingsWindow.Icon = paused is null ? null : AppIconProvider.PausedWindowIcon;
+            settingsWindow.Icon = paused is null
+                ? AppIconProvider.NormalWindowIcon
+                : AppIconProvider.PausedWindowIcon;
         activeReminder?.SetPaused(paused is not null);
     }
 

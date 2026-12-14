@@ -14,7 +14,8 @@ public sealed record AppSettings
     public bool AutomaticUpgrades { get; init; }
     public bool ShowOnAllScreens { get; init; } = true;
     public bool PlayReminderSound { get; init; } = true;
-    public string ReminderSound { get; init; } = "Exclamation";
+    public string ReminderSound { get; init; } = "BrightChime";
+    public string? CustomReminderSoundName { get; init; }
     public bool PrivacyMode { get; init; }
     public DateTimeOffset? PauseUntil { get; init; }
     public bool PauseIndefinitely { get; init; }
@@ -51,6 +52,7 @@ public sealed record AppSettings
             ShowOnAllScreens = settings?.ShowOnAllScreens ?? true,
             PlayReminderSound = settings?.PlayReminderSound ?? true,
             ReminderSound = ReminderSoundPolicy.Normalize(settings?.ReminderSound),
+            CustomReminderSoundName = NormalizeFileName(settings?.CustomReminderSoundName),
             PrivacyMode = settings?.PrivacyMode ?? false,
             PauseUntil = settings?.PauseIndefinitely == true
                 ? null
@@ -90,4 +92,11 @@ public sealed record AppSettings
         DateTimeOffset now,
         AppSettings? settings) =>
         now.AddHours(Normalize(settings).CalendarLookAheadHours);
+
+    private static string? NormalizeFileName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var name = Path.GetFileName(value.Trim());
+        return name.Length > 180 ? name[..180] : name;
+    }
 }

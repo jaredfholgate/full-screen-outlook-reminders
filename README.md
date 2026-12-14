@@ -1,6 +1,8 @@
-# Full-screen Outlook reminders
+# Into Focus
 
-A native Windows tray and taskbar app that turns Outlook meetings into prominent full-screen reminders with a live countdown. It is intended for people who are prone to missing standard calendar notifications or losing track of an approaching meeting while focused elsewhere. Some neurodivergent people may find the stronger visual interruption useful, as may anyone who benefits from a clearer transition into the next meeting.
+<img src="assets/branding/Into-Focus-Logo.png" alt="Into Focus calendar logo" width="720">
+
+**Into Focus** is a native Windows tray and taskbar app that turns Outlook meetings into prominent full-screen reminders with a live countdown. It is intended for people who are prone to missing standard calendar notifications or losing track of an approaching meeting while focused elsewhere. Some neurodivergent people may find the stronger visual interruption useful, as may anyone who benefits from a clearer transition into the next meeting.
 
 ![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
 
@@ -10,7 +12,7 @@ The app is independent and unofficial. Although the author works for Microsoft, 
 
 ## Settings
 
-All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
+All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The internal executable, data-folder, startup, and mutex names remain unchanged so existing installations keep their settings and WebView2 sign-in. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
 
 | Setting | Default | Behavior |
 |---|---|---|
@@ -24,7 +26,8 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 | Privacy mode | Off | Hides meeting details until **Reveal meeting details** is selected on that reminder. |
 | Meeting responses to show | Accepted / organizer | Independently select Accepted / organizer, Tentative, Not responded, Declined, and Other / unknown. At least one response type is required. Cancelled and all-day events remain excluded. |
 | Play a sound for reminders | On | Applies only to automatic reminder playback; manual tray previews do not play a sound. |
-| Reminder sound | Exclamation | Exclamation, Asterisk, Beep, Hand, or Question. **Preview** plays the selected built-in Windows sound. |
+| Reminder sound | Bright chime | Bright chime, Two-note chime, Soft pulse, or Custom WAV file. Bundled sounds are original, distinct PCM WAV files. **Preview** uses the same playback path as reminders. Legacy system-sound choices migrate to the closest bundled sound. |
+| Custom reminder sound | None | Choose a local 16-bit PCM WAV (mono or stereo, 8-48 kHz, at least 0.05 and at most 30 seconds, up to 5 MB). Into Focus copies it to its per-user data folder; cancelling or choosing an invalid file preserves the previous custom sound. |
 | Look ahead for meetings | 48 hours | 1-168 hours. The calendar sync section shows sync progress, last result, and selected calendar failures. |
 | Calendars | Primary calendar | The primary calendar is always included. Other calendars are selectable only from the signed-in Outlook account, and unavailable saved calendars remain visible so they can be removed. |
 | Check for stable updates automatically at startup | Off | Manual **Check for updates** is always available in Settings. A repository with no published stable release is shown as such, rather than as an update error. |
@@ -62,7 +65,7 @@ To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup r
 dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
 ```
 
-`--demo-auto-dismiss=3` is available for automated smoke checks, and `--demo-no-link` previews the exact-calendar-item fallback. The demo never contacts Outlook and does not change Windows startup settings.
+`--demo-auto-dismiss=3` is available for automated smoke checks. `--demo-no-link` previews the exact-calendar-item fallback, while `--demo-no-item-link` previews the state where Outlook supplied no safe event URL. The demo never contacts Outlook and does not change Windows startup settings.
 
 ## Build and install
 
@@ -79,7 +82,9 @@ Copy `artifacts\win-x64\FullScreenOutlookReminders.exe` to a permanent writable 
 
 The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected. A selected calendar that fails to sync is reported while successful calendars continue to work.
 
-The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Update assets and URLs are selected from this repository's latest GitHub release, then SHA-256 checked before replacement; the current per-user installation path is required. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
+The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Update assets and URLs are selected from the canonical [jaredfholgate/into-focus](https://github.com/jaredfholgate/into-focus) GitHub release, then SHA-256 checked before replacement; the current per-user installation path is required. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
+
+The repository was renamed from `jaredfholgate/full-screen-outlook-reminders`. GitHub preserves web redirects, but older installed updaters intentionally pin the previous exact asset URLs and may require one manual upgrade to the renamed build; the trust boundary is not broadened to arbitrary redirect targets.
 
 ## Continuous integration and releases
 

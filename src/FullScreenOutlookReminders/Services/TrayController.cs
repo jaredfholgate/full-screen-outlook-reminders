@@ -52,7 +52,7 @@ public sealed class TrayController : IDisposable
         icon = new NotifyIcon
         {
             Icon = applicationIcon ?? SystemIcons.Application,
-            Text = "Outlook reminders",
+            Text = "Into Focus",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -67,7 +67,7 @@ public sealed class TrayController : IDisposable
             }
             icon.ShowBalloonTip(
                 3000,
-                "Outlook reminders",
+                "Into Focus",
                 calendar.HasCalendarData
                     ? "No upcoming eligible meetings."
                     : "The calendar is still loading. Try again shortly.",
@@ -117,8 +117,8 @@ public sealed class TrayController : IDisposable
             ? applicationIcon ?? SystemIcons.Application
             : pausedIcon ?? applicationIcon ?? SystemIcons.Application;
         icon.Text = paused is null
-            ? "Outlook reminders"
-            : "Outlook reminders - paused";
+            ? "Into Focus"
+            : "Into Focus - paused";
     }
 
     public void Dispose()

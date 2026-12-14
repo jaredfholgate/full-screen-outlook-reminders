@@ -93,7 +93,7 @@ public partial class ReminderWindow : Window
         {
             ReminderPrimaryAction.JoinMeeting => string.Empty,
             ReminderPrimaryAction.OpenCalendarItem => "This event has no meeting link.",
-            _ => "This event has no meeting link or available calendar item.",
+            _ => "This event has no meeting link, and Outlook did not provide a link to the event.",
         };
         MeetingLinkStatusText.Visibility =
             primaryAction == ReminderPrimaryAction.JoinMeeting
@@ -120,7 +120,9 @@ public partial class ReminderWindow : Window
             privacyMode && !privacyRevealed ? Visibility.Visible : Visibility.Collapsed;
         ResumeButton.Visibility = isPaused ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = isPaused ? Visibility.Collapsed : Visibility.Visible;
-        Icon = isPaused ? AppIconProvider.PausedWindowIcon : null;
+        Icon = isPaused
+            ? AppIconProvider.PausedWindowIcon
+            : AppIconProvider.NormalWindowIcon;
         UpdateCountdown();
     }
 

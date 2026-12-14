@@ -89,6 +89,8 @@ public sealed class SecurityBoundaryTests
 
     [Theory]
     [InlineData("https://outlook.office.com/calendar/item/1", true)]
+    [InlineData("https://outlook.office365.com/owa/?itemid=abc%2B123&path=/calendar/item", true)]
+    [InlineData("https://outlook.cloud.microsoft/calendar/deeplink/read/abc123", true)]
     [InlineData("https://outlook.office365.com@evil.test/calendar/item/1", false)]
     [InlineData("http://outlook.office.com/calendar/item/1", false)]
     [InlineData("https://evil.test/calendar/item/1", false)]

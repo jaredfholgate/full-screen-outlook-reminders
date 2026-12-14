@@ -27,7 +27,7 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
 
     private readonly Window authWindow = new()
     {
-        Title = "Sign in to Microsoft 365 - Outlook reminders",
+        Title = "Sign in to Microsoft 365 - Into Focus",
         Width = 900,
         Height = 760,
         WindowStartupLocation = WindowStartupLocation.CenterScreen,

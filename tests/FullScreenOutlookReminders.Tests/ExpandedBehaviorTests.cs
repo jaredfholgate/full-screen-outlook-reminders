@@ -118,8 +118,8 @@ public sealed class ExpandedBehaviorTests
     [Fact]
     public void SoundPolicy_NormalizesAndNeverPlaysForManualPreview()
     {
-        Assert.Equal("Exclamation", ReminderSoundPolicy.Normalize("missing"));
-        Assert.Equal("Asterisk", ReminderSoundPolicy.Normalize("asterisk"));
+        Assert.Equal("BrightChime", ReminderSoundPolicy.Normalize("missing"));
+        Assert.Equal("TwoNoteChime", ReminderSoundPolicy.Normalize("asterisk"));
         Assert.True(ReminderSoundPolicy.ShouldPlay(true, isManualPreview: false));
         Assert.False(ReminderSoundPolicy.ShouldPlay(true, isManualPreview: true));
         Assert.False(ReminderSoundPolicy.ShouldPlay(false, isManualPreview: false));

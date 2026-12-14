@@ -16,7 +16,16 @@
     <None Include="..\..\THIRD-PARTY-NOTICES.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="..\..\assets\AppIcon.ico" Link="Assets\AppIcon.ico" />
     <Resource Include="..\..\assets\AppIconPaused.ico" Link="Assets\AppIconPaused.ico" />
+    <Resource Include="..\..\assets\branding\Into-Focus-Logo.png"
+              Link="Assets\Into-Focus-Logo.png" />
+    <Resource Include="..\..\assets\sounds\BrightChime.wav"
+              Link="Assets\Sounds\BrightChime.wav" />
+    <Resource Include="..\..\assets\sounds\TwoNoteChime.wav"
+              Link="Assets\Sounds\TwoNoteChime.wav" />
+    <Resource Include="..\..\assets\sounds\SoftPulse.wav"
+              Link="Assets\Sounds\SoftPulse.wav" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -28,6 +37,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
     <Version>0.1.0</Version>
+    <Product>Into Focus</Product>
+    <AssemblyTitle>Into Focus</AssemblyTitle>
+    <Description>Full-screen Outlook meeting reminders</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

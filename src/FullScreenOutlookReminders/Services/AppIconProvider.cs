@@ -7,6 +7,8 @@ namespace FullScreenOutlookReminders.Services;
 
 public static class AppIconProvider
 {
+    public static BitmapFrame? NormalWindowIcon => LoadWindowIcon("AppIcon.ico");
+
     public static Icon? PausedTrayIcon
     {
         get
@@ -17,23 +19,26 @@ public static class AppIconProvider
     }
 
     public static BitmapFrame? PausedWindowIcon
+        => LoadWindowIcon("AppIconPaused.ico");
+
+    private static BitmapFrame? LoadWindowIcon(string fileName)
     {
-        get
-        {
-            using var stream = OpenPaused();
-            if (stream is null) return null;
-            var frame = BitmapFrame.Create(
-                stream,
-                BitmapCreateOptions.None,
-                BitmapCacheOption.OnLoad);
-            frame.Freeze();
-            return frame;
-        }
+        using var stream = Open(fileName);
+        if (stream is null) return null;
+        var frame = BitmapFrame.Create(
+            stream,
+            BitmapCreateOptions.None,
+            BitmapCacheOption.OnLoad);
+        frame.Freeze();
+        return frame;
     }
 
     private static Stream? OpenPaused() =>
+        Open("AppIconPaused.ico");
+
+    private static Stream? Open(string fileName) =>
         System.Windows.Application.GetResourceStream(
             new Uri(
-                "pack://application:,,,/Assets/AppIconPaused.ico",
+                $"pack://application:,,,/Assets/{fileName}",
                 UriKind.Absolute))?.Stream;
 }
