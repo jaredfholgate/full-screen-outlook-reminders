@@ -144,7 +144,7 @@ public sealed class OutlookCalendarClient
             var json = result.Json;
             foreach (var item in json["value"]!.AsArray())
             {
-                if (Map(item!) is { } calendarEvent)
+                if (Map(item!, tokens.Host) is { } calendarEvent)
                 {
                     events.Add(calendarEvent with
                     {
@@ -211,7 +211,7 @@ public sealed class OutlookCalendarClient
             HttpStatusCode.TemporaryRedirect or
             (HttpStatusCode)308;
 
-    internal static CalendarEvent? Map(JsonNode item)
+    internal static CalendarEvent? Map(JsonNode item, string? apiHost = null)
     {
         string? String(params string[] path)
         {
@@ -247,9 +247,7 @@ public sealed class OutlookCalendarClient
                 String("Location", "DisplayName"),
                 String("Location", "LocationUri"),
                 String("BodyPreview")),
-            M365Origins.IsOutlookWebLink(String("WebLink"))
-                ? String("WebLink")
-                : null,
+            M365Origins.CalendarItemUrl(String("WebLink"), id, apiHost),
             item["IsOrganizer"]?.GetValue<bool>() ?? false);
     }
 

@@ -98,4 +98,45 @@ public sealed class SecurityBoundaryTests
         string url,
         bool expected) =>
         Assert.Equal(expected, M365Origins.IsOutlookWebLink(url));
+
+    [Theory]
+    [InlineData(
+        "https://outlook.office.com/owa/?itemid=AAMk%2Bab%2Fc%3D&exvsurl=1&path=/calendar/item",
+        "ignored-id",
+        "https://outlook.office.com",
+        "https://outlook.office.com/calendar/applink/item/AAMk%2Bab%2Fc%3D")]
+    [InlineData(
+        "https://outlook.cloud.microsoft/calendar/deeplink/read/current",
+        "ignored-id",
+        "https://outlook.office.com",
+        "https://outlook.cloud.microsoft/calendar/deeplink/read/current")]
+    [InlineData(
+        null,
+        "occurrence/A+B=",
+        "https://outlook.office365.com",
+        "https://outlook.office365.com/calendar/applink/item/occurrence%2FA%2BB%3D")]
+    [InlineData(
+        "https://evil.test/calendar/item/wrong",
+        "shared calendar/item",
+        "https://subdomain.outlook.office.com",
+        "https://subdomain.outlook.office.com/calendar/applink/item/shared%20calendar%2Fitem")]
+    public void CalendarItemUrls_PreferTrustedWebLinkThenBuildFromEventId(
+        string? webLink,
+        string? eventId,
+        string? apiHost,
+        string? expected) =>
+        Assert.Equal(
+            expected,
+            M365Origins.CalendarItemUrl(webLink, eventId, apiHost));
+
+    [Theory]
+    [InlineData(" ", "https://outlook.office.com")]
+    [InlineData("event-id", null)]
+    [InlineData("event-id", "http://outlook.office.com")]
+    [InlineData("event-id", "https://outlook.office.com@evil.test")]
+    [InlineData("event-id", "https://evil.test")]
+    public void CalendarItemUrls_DoNotBuildFromUntrustedOrMissingInput(
+        string? eventId,
+        string? apiHost) =>
+        Assert.Null(M365Origins.CalendarItemUrl(null, eventId, apiHost));
 }

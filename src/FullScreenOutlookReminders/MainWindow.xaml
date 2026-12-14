@@ -11,15 +11,35 @@
         Foreground="{DynamicResource ForegroundBrush}">
     <Window.Resources>
         <Style x:Key="ActionButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="MinWidth" Value="120"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="MinWidth" Value="112"/>
             <Setter Property="Padding" Value="14,0"/>
             <Setter Property="Margin" Value="4"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
+        <Style x:Key="SectionBorderStyle" TargetType="Border">
+            <Setter Property="Margin" Value="0,0,0,20"/>
+            <Setter Property="Padding" Value="0,0,0,20"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+        <Style x:Key="SectionHeadingStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="FieldTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="SettingCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="Margin" Value="0,8,0,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+        </Style>
     </Window.Resources>
 
-    <Grid Margin="32">
+    <Grid Margin="28">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -27,48 +47,54 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <Border Padding="8"
+        <Grid Grid.Row="0" Margin="0,0,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Padding="4"
+                    VerticalAlignment="Center"
                     Background="#F7F9FF"
-                    CornerRadius="10">
-                <Image Height="72"
+                    CornerRadius="6">
+                <Image Height="36"
                        Source="pack://application:,,,/Assets/Into-Focus-Logo.png"
                        Stretch="Uniform"/>
             </Border>
-            <TextBlock Margin="0,8,0,0"
+            <TextBlock Grid.Column="1"
+                       Margin="18,0,0,0"
+                       VerticalAlignment="Center"
                        Foreground="{DynamicResource MutedBrush}"
-                       Text="Stay signed in to Outlook on this PC. Reminder tokens stay in memory."/>
-        </StackPanel>
+                       Text="Stay signed in to Outlook on this PC. Reminder tokens stay in memory."
+                       TextWrapping="Wrap"/>
+        </Grid>
 
         <ScrollViewer x:Name="SettingsScroller"
                       Grid.Row="1"
-                      Margin="0,20,0,0"
-                      Padding="0,0,6,0"
+                      Padding="0,0,8,0"
                       CanContentScroll="False"
                       HorizontalScrollBarVisibility="Disabled"
                       KeyboardNavigation.TabNavigation="Local"
                       PanningMode="VerticalOnly"
                       VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <Border Padding="20"
-                        Background="{DynamicResource SurfaceBrush}"
-                        CornerRadius="10">
+            <StackPanel Grid.IsSharedSizeScope="True">
+                <Border Style="{StaticResource SectionBorderStyle}">
                     <StackPanel>
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Reminder timing"/>
-                        <Grid Margin="0,14,0,0">
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}"
+                                   Text="Reminder timing"/>
+                        <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
                                 <ColumnDefinition Width="76"/>
                                 <ColumnDefinition Width="118"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Show reminders"/>
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="Show reminders"/>
                             <TextBox x:Name="LeadTimeTextBox"
                                      Grid.Column="1"
-                                     Height="36"
                                      Margin="12,0,8,0"
-                                     HorizontalContentAlignment="Center"
-                                     VerticalContentAlignment="Center"
-                                     AutomationProperties.Name="Time before meeting starts"/>
+                                     AutomationProperties.Name="Time before meeting starts"
+                                     Style="{StaticResource FieldTextBoxStyle}"/>
                             <ComboBox x:Name="LeadUnitComboBox"
                                       Grid.Column="2"
                                       Height="36"
@@ -78,20 +104,20 @@
                             </ComboBox>
                         </Grid>
 
-                        <Grid Margin="0,12,0,0">
+                        <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
                                 <ColumnDefinition Width="76"/>
                                 <ColumnDefinition Width="118"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Snooze interval"/>
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="Snooze interval"/>
                             <TextBox x:Name="SnoozeTimeTextBox"
                                      Grid.Column="1"
-                                     Height="36"
                                      Margin="12,0,8,0"
-                                     HorizontalContentAlignment="Center"
-                                     VerticalContentAlignment="Center"
-                                     AutomationProperties.Name="Snooze interval"/>
+                                     AutomationProperties.Name="Snooze interval"
+                                     Style="{StaticResource FieldTextBoxStyle}"/>
                             <ComboBox x:Name="SnoozeUnitComboBox"
                                       Grid.Column="2"
                                       Height="36"
@@ -101,34 +127,35 @@
                             </ComboBox>
                         </Grid>
 
-                        <Grid Margin="0,18,0,0">
+                        <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
                                 <ColumnDefinition Width="92"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock
-                                       VerticalAlignment="Center"
+                            <TextBlock VerticalAlignment="Center"
                                        Text="Events shown in the tray menu"/>
                             <TextBox x:Name="UpcomingCountTextBox"
                                      Grid.Column="1"
-                                     Height="34"
-                                     HorizontalContentAlignment="Center"
-                                     VerticalContentAlignment="Center"/>
+                                     Margin="12,0,0,0"
+                                     Style="{StaticResource FieldTextBoxStyle}"/>
                         </Grid>
 
                         <CheckBox x:Name="StartWithWindowsCheckBox"
-                                  Margin="0,18,0,0"
-                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,16,0,0"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Start with Windows in the background"/>
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="118"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
+                                <ColumnDefinition Width="126"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Appearance"/>
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="Appearance"/>
                             <ComboBox x:Name="ThemeComboBox"
                                       Grid.Column="1"
-                                      Height="34"
+                                      Height="36"
                                       Margin="12,0,0,0">
                                 <ComboBoxItem Content="Follow system"/>
                                 <ComboBoxItem Content="Light"/>
@@ -136,17 +163,15 @@
                             </ComboBox>
                         </Grid>
                         <CheckBox x:Name="AllScreensCheckBox"
-                                  Margin="0,10,0,0"
-                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Show each reminder on all connected screens"/>
                         <CheckBox x:Name="IgnoreWithoutLinkCheckBox"
-                                  Margin="0,10,0,0"
-                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Ignore events without a detected meeting link"/>
                         <CheckBox x:Name="PrivacyModeCheckBox"
-                                  Margin="0,10,0,0"
-                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Privacy mode: hide meeting details until revealed"/>
+
                         <TextBlock Margin="0,16,0,4"
                                    FontWeight="SemiBold"
                                    Text="Meeting responses to show"/>
@@ -172,20 +197,20 @@
                                       Foreground="{DynamicResource ForegroundBrush}"
                                       Content="Other / unknown"/>
                         </WrapPanel>
+
                         <CheckBox x:Name="PlayReminderSoundCheckBox"
-                                  Margin="0,10,0,0"
                                   Checked="PlayReminderSoundCheckBox_Changed"
                                   Unchecked="PlayReminderSoundCheckBox_Changed"
-                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Play a sound for reminders"/>
                         <Grid Margin="24,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="180"/>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="*" MaxWidth="220"/>
+                                <ColumnDefinition Width="96"/>
+                                <ColumnDefinition Width="104"/>
                             </Grid.ColumnDefinitions>
                             <ComboBox x:Name="ReminderSoundComboBox"
-                                      Height="34"
+                                      Height="36"
                                       SelectionChanged="ReminderSoundComboBox_SelectionChanged">
                                 <ComboBoxItem Content="Bright chime (default)"/>
                                 <ComboBoxItem Content="Two-note chime"/>
@@ -195,13 +220,11 @@
                             <Button Grid.Column="1"
                                     x:Name="PreviewSoundButton"
                                     Margin="8,0,0,0"
-                                    Height="34"
                                     Click="PreviewSound_Click"
                                     Content="Preview"/>
                             <Button Grid.Column="2"
                                     x:Name="ChooseCustomSoundButton"
                                     Margin="8,0,0,0"
-                                    Height="34"
                                     Click="ChooseCustomSound_Click"
                                     Content="Choose WAV"
                                     Visibility="Collapsed"/>
@@ -215,22 +238,20 @@
                 </Border>
 
                 <Border x:Name="AccountSection"
-                        Margin="0,16,0,0"
-                        Padding="16"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8">
+                        Style="{StaticResource SectionBorderStyle}">
                     <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="Account"/>
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}"
+                                   Text="Account"/>
                         <TextBlock x:Name="AccountNameText"
-                                   Margin="0,8,0,0"
+                                   Margin="0,6,0,0"
                                    FontWeight="SemiBold"
                                    Text="Connecting to Outlook..."
                                    TextWrapping="Wrap"/>
                         <TextBlock x:Name="AccountEmailText"
+                                   Margin="0,2,0,0"
                                    Foreground="{DynamicResource MutedBrush}"
                                    TextWrapping="Wrap"/>
-                        <UniformGrid Margin="-4,14,-4,0" Columns="2" Rows="1">
+                        <UniformGrid Margin="-4,12,-4,-4" Columns="2" Rows="1">
                             <Button Style="{StaticResource ActionButtonStyle}"
                                     Click="SignIn_Click"
                                     Content="Sign in or retry"/>
@@ -241,38 +262,36 @@
                     </StackPanel>
                 </Border>
 
-                <Border Margin="0,16,0,0"
-                        Padding="16"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8">
+                <Border Style="{StaticResource SectionBorderStyle}">
                     <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="Calendar sync"/>
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}"
+                                   Text="Calendar sync"/>
                         <TextBlock x:Name="StatusText"
-                                   Margin="0,8,0,0"
+                                   Margin="0,6,0,0"
                                    Foreground="{DynamicResource MutedBrush}"
                                    Text="Starting..."
                                    TextWrapping="Wrap"/>
                         <Grid Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
                                 <ColumnDefinition Width="92"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock VerticalAlignment="Center"
                                        Text="Look ahead for meetings (hours)"/>
                             <TextBox x:Name="LookAheadHoursTextBox"
                                      Grid.Column="1"
-                                     Height="34"
-                                     HorizontalContentAlignment="Center"
-                                     VerticalContentAlignment="Center"/>
+                                     Margin="12,0,0,0"
+                                     Style="{StaticResource FieldTextBoxStyle}"/>
                         </Grid>
-                        <TextBlock Margin="0,14,0,4"
+                        <TextBlock Margin="0,16,0,4"
                                    FontWeight="SemiBold"
                                    Text="Calendars"/>
                         <TextBlock Foreground="{DynamicResource MutedBrush}"
-                                   Text="Your primary calendar is always included. Select other calendars from this account:"/>
+                                   Text="Your primary calendar is always included. Select other calendars from this account:"
+                                   TextWrapping="Wrap"/>
                         <StackPanel x:Name="CalendarChoices" Margin="0,8,0,0"/>
-                        <Button Margin="-4,14,0,0"
+                        <Button Margin="0,14,0,0"
                                 HorizontalAlignment="Left"
                                 Style="{StaticResource ActionButtonStyle}"
                                 Click="Refresh_Click"
@@ -280,16 +299,16 @@
                     </StackPanel>
                 </Border>
 
-                <Border Margin="0,16,0,0"
-                        Padding="16"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8">
+                <Border Margin="0"
+                        Padding="0"
+                        BorderThickness="0">
                     <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="Updates"/>
-                        <Grid Margin="0,10,0,0">
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}"
+                                   Text="Updates"/>
+                        <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="UpdateLabel"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
@@ -299,7 +318,7 @@
                             <TextBlock Text="Installed version"/>
                             <TextBlock x:Name="InstalledVersionText"
                                        Grid.Column="1"
-                                       Margin="12,0,0,0"
+                                       Margin="14,0,0,0"
                                        FontWeight="SemiBold"/>
                             <TextBlock Grid.Row="1"
                                        Margin="0,6,0,0"
@@ -307,20 +326,18 @@
                             <TextBlock x:Name="AvailableVersionText"
                                        Grid.Row="1"
                                        Grid.Column="1"
-                                       Margin="12,6,0,0"
+                                       Margin="14,6,0,0"
                                        Text="Not checked"/>
                         </Grid>
                         <CheckBox x:Name="AutomaticUpdateCheckBox"
-                                  Margin="0,14,0,0"
-                                  Foreground="{DynamicResource ForegroundBrush}"
                                   Checked="AutomaticUpdateCheckBox_Changed"
                                   Unchecked="AutomaticUpdateCheckBox_Changed"
+                                  Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Check for stable updates automatically at startup"/>
                         <CheckBox x:Name="AutomaticUpgradeCheckBox"
-                                  Margin="0,8,0,0"
                                   Checked="AutomaticUpgradeCheckBox_Changed"
                                   Unchecked="AutomaticUpgradeCheckBox_Changed"
-                                  Foreground="{DynamicResource ForegroundBrush}">
+                                  Style="{StaticResource SettingCheckBoxStyle}">
                             <TextBlock Text="Automatically install verified updates and restart when reminders and sign-in are idle"
                                        TextWrapping="Wrap"/>
                         </CheckBox>
@@ -329,11 +346,7 @@
                                    Foreground="{DynamicResource MutedBrush}"
                                    Text="Updates have not been checked yet."
                                    TextWrapping="Wrap"/>
-                        <UniformGrid Margin="-4,10,-4,0"
-                                     HorizontalAlignment="Left"
-                                     Columns="2"
-                                     Rows="1"
-                                     Width="300">
+                        <WrapPanel Margin="-4,10,-4,-4">
                             <Button x:Name="CheckUpdatesButton"
                                     Style="{StaticResource ActionButtonStyle}"
                                     Click="CheckUpdates_Click"
@@ -343,8 +356,8 @@
                                     Click="InstallUpdate_Click"
                                     Content="Upgrade and restart"
                                     Visibility="Collapsed"/>
-                        </UniformGrid>
-                        <TextBlock Margin="0,12,0,0">
+                        </WrapPanel>
+                        <TextBlock Margin="0,14,0,0">
                             <Hyperlink NavigateUri="https://github.com/jaredfholgate/into-focus"
                                        RequestNavigate="Repository_RequestNavigate">
                                 GitHub repository
@@ -370,24 +383,30 @@
                        TextWrapping="Wrap"/>
         </Border>
 
-        <Grid Grid.Row="3" Margin="0,14,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button Width="140"
-                    Margin="0"
-                    HorizontalAlignment="Left"
-                    Style="{StaticResource ActionButtonStyle}"
-                    Click="Demo_Click"
-                    Content="Demo reminder"/>
-            <Button Grid.Column="1"
-                    Width="110"
-                    Margin="0"
-                    HorizontalAlignment="Right"
-                    Style="{StaticResource ActionButtonStyle}"
-                    Click="Save_Click"
-                    Content="Save settings"/>
-        </Grid>
+        <Border Grid.Row="3"
+                Margin="0,14,0,0"
+                Padding="0,12,0,0"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Width="140"
+                        Margin="0"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource ActionButtonStyle}"
+                        Click="Demo_Click"
+                        Content="Demo reminder"/>
+                <Button Grid.Column="1"
+                        Width="110"
+                        Margin="0"
+                        HorizontalAlignment="Right"
+                        Style="{StaticResource ActionButtonStyle}"
+                        Click="Save_Click"
+                        Content="Save settings"/>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
