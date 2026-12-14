@@ -20,6 +20,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
         Interval = TimeSpan.FromSeconds(1),
     };
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly Dictionary<string, (CalendarEvent Event, DateTimeOffset WakeAt)> snoozed = new(
+        StringComparer.Ordinal);
     private IReadOnlyList<CalendarEvent> events = [];
     private DateTimeOffset startedAt;
     private bool evaluating;
@@ -44,6 +46,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
     }
 
     public AppSettings Settings { get; private set; } = new();
+    public bool HasCalendarData { get; private set; }
     public string Status { get; private set; } = "Starting...";
     public event Action<CalendarEvent>? ReminderReady;
     public event Action<string>? StatusChanged;
@@ -69,6 +72,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 now.AddMinutes(-5),
                 now.AddDays(2),
                 cancellationToken);
+            HasCalendarData = true;
             ReportStatus($"Calendar synced {DateTime.Now:t}; {events.Count} events in view.");
             await EvaluateAsync(cancellationToken);
         }
@@ -115,9 +119,29 @@ public sealed class CalendarReminderCoordinator : IDisposable
         AppSettings settings,
         CancellationToken cancellationToken = default)
     {
-        Settings = AppSettings.Normalize(settings);
+        var normalized = AppSettings.Normalize(settings);
+        if (AppSettings.LeadTimeChanged(Settings, normalized))
+        {
+            await markerStore.ClearUpcomingAsync(DateTimeOffset.UtcNow, cancellationToken);
+            snoozed.Clear();
+        }
+        Settings = normalized;
         await settingsStore.SaveAsync(Settings, cancellationToken);
         await EvaluateAsync(cancellationToken);
+    }
+
+    public IReadOnlyList<CalendarEvent> GetUpcomingEvents() =>
+        UpcomingMeetingPolicy.GetUpcoming(
+            events,
+            DateTimeOffset.UtcNow,
+            ignoreEventsWithoutMeetingLink: Settings.IgnoreEventsWithoutMeetingLink);
+
+    public DateTimeOffset? Snooze(CalendarEvent calendarEvent)
+    {
+        var wakeAt = SnoozePolicy.GetNextWake(calendarEvent.Start, DateTimeOffset.UtcNow);
+        if (wakeAt is not null)
+            snoozed[ReminderPolicy.EventKey(calendarEvent)] = (calendarEvent, wakeAt.Value);
+        return wakeAt;
     }
 
     public void ReportStartupError(string message) =>
@@ -134,14 +158,33 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 events,
                 now,
                 TimeSpan.FromMinutes(Settings.LeadMinutes),
-                markerStore.Current(now));
+                markerStore.Current(now),
+                Settings.IgnoreEventsWithoutMeetingLink);
             foreach (var calendarEvent in due)
             {
                 await markerStore.MarkAsync(
                     ReminderPolicy.EventKey(calendarEvent),
+                    calendarEvent.Start,
                     calendarEvent.End + TimeSpan.FromMinutes(5),
                     cancellationToken);
                 await dispatcher.InvokeAsync(() => ReminderReady?.Invoke(calendarEvent));
+            }
+            foreach (var (key, value) in snoozed.ToArray())
+            {
+                var current = events.FirstOrDefault(calendarEvent =>
+                    ReminderPolicy.EventKey(calendarEvent) == key);
+                if (current is null ||
+                    current.IsCancelled ||
+                    string.Equals(current.ResponseStatus, "Declined", StringComparison.OrdinalIgnoreCase) ||
+                    (Settings.IgnoreEventsWithoutMeetingLink &&
+                     !JoinLinkSelector.IsWebUrl(current.JoinUrl)))
+                {
+                    snoozed.Remove(key);
+                    continue;
+                }
+                if (now < value.WakeAt) continue;
+                snoozed.Remove(key);
+                await dispatcher.InvokeAsync(() => ReminderReady?.Invoke(current));
             }
         }
         catch (OperationCanceledException)

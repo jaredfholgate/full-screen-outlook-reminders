@@ -9,17 +9,25 @@ public partial class MainWindow : Window
 {
     private readonly CalendarReminderCoordinator coordinator;
     private readonly WindowsStartupRegistration startup;
+    private readonly UpdateCoordinator updates;
 
     public MainWindow(
         CalendarReminderCoordinator coordinator,
-        WindowsStartupRegistration startup)
+        WindowsStartupRegistration startup,
+        UpdateCoordinator updates)
     {
         InitializeComponent();
         this.coordinator = coordinator;
         this.startup = startup;
+        this.updates = updates;
         LoadSettings();
         StatusText.Text = coordinator.Status;
+        UpdateStatusText.Text = updates.ReadPreviousFailure() ?? updates.Status;
         coordinator.StatusChanged += message => StatusText.Text = message;
+        updates.StatusChanged += message => UpdateStatusText.Text = message;
+        updates.AvailableChanged += available =>
+            InstallUpdateButton.Visibility =
+                available is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void LoadSettings()
@@ -27,6 +35,10 @@ public partial class MainWindow : Window
         LeadMinutesTextBox.Text = coordinator.Settings.LeadMinutes.ToString(
             System.Globalization.CultureInfo.InvariantCulture);
         StartWithWindowsCheckBox.IsChecked = coordinator.Settings.StartWithWindows;
+        AllScreensCheckBox.IsChecked = coordinator.Settings.ShowOnAllScreens;
+        IgnoreWithoutLinkCheckBox.IsChecked =
+            coordinator.Settings.IgnoreEventsWithoutMeetingLink;
+        AutomaticUpdateCheckBox.IsChecked = coordinator.Settings.AutomaticUpdateChecks;
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
@@ -49,6 +61,10 @@ public partial class MainWindow : Window
             {
                 LeadMinutes = leadMinutes,
                 StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
+                ShowOnAllScreens = AllScreensCheckBox.IsChecked == true,
+                IgnoreEventsWithoutMeetingLink =
+                    IgnoreWithoutLinkCheckBox.IsChecked == true,
+                AutomaticUpdateChecks = AutomaticUpdateCheckBox.IsChecked == true,
             };
             await coordinator.UpdateSettingsAsync(settings);
             startup.SetEnabled(settings.StartWithWindows);
@@ -68,6 +84,22 @@ public partial class MainWindow : Window
 
     private async void SwitchAccount_Click(object sender, RoutedEventArgs e) =>
         await coordinator.SwitchAccountAsync();
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
+        await updates.CheckAsync();
+
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (updates.Available is null) return;
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            $"Install version {updates.Available.Version} and restart now?",
+            "Update available",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+        if (answer != MessageBoxResult.Yes) return;
+        await ((App)System.Windows.Application.Current).InstallAvailableUpdateAsync();
+    }
 
     private void Demo_Click(object sender, RoutedEventArgs e) =>
         ((App)System.Windows.Application.Current).ShowDemoFromWindow();

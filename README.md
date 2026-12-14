@@ -1,8 +1,12 @@
 # Full-screen Outlook reminders
 
-A native Windows tray and taskbar app that shows a full-screen Outlook meeting reminder one minute before meetings by default. The lead time is configurable from 0 to 60 minutes and is saved locally.
+A native Windows tray and taskbar app that shows a full-screen Outlook meeting reminder one minute before meetings by default. The reminder appears on every connected screen by default; **Settings** can limit it to the primary screen. The lead time is configurable from 0 to 60 minutes and is saved locally.
 
-The reminder shows a live countdown, meeting details, and a **Join meeting** button. Escape or **Dismiss** closes it. Cancelled, declined, and all-day events are excluded; repeated refreshes and restarts do not repeat the same reminder.
+The reminder shows a live countdown, meeting details, and a **Join meeting** button. **Snooze** is available above one minute remaining and returns at the next whole-minute countdown boundary. Escape or **Dismiss** closes every screen. Cancelled, declined, and all-day events are excluded; **Settings** can also ignore events without a detected meeting link.
+
+The tray context menu lists the next ten eligible events with the closest first. Selecting one opens that reminder; left-clicking the tray icon opens the nearest one, even after dismissal. Repeated refreshes and restarts do not repeat scheduled reminders, while manual previews remain available.
+
+The current interface is dark-only. It does not yet follow the Windows light/dark theme.
 
 ## Authentication and privacy
 
@@ -48,6 +52,14 @@ dotnet publish src\FullScreenOutlookReminders `
 Copy `artifacts\win-x64\FullScreenOutlookReminders.exe` to a permanent writable folder such as `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run it. The published executable is self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
 
 The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected.
+
+Automatic update checks are off by default and can be enabled in **Settings**. Manual checks are always available. A download is never installed until the user confirms **Install and restart**. Update assets are selected from this repository's latest GitHub release and SHA-256 checked before replacement; the current per-user installation path is required. Releases are not code-signed, so a checksum is integrity checking, not authentication or a code-signing guarantee.
+
+## Continuous integration and releases
+
+The **Build** workflow runs on pull requests and pushes. It restores dependencies, runs the full test suite, and only after tests pass publishes the self-contained `win-x64` executable and required notices as a downloadable workflow artifact.
+
+Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds `FullScreenOutlookReminders.exe`, `FullScreenOutlookReminders-win-x64.zip`, `FullScreenOutlookReminders-win-x64.sha256`, and `THIRD-PARTY-NOTICES.txt` to that existing release. The workflow does not create tags or releases. The executable includes .NET; Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
 
 ## Attribution
 

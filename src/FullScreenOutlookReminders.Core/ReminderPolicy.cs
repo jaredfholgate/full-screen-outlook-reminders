@@ -8,7 +8,8 @@ public static class ReminderPolicy
         IEnumerable<CalendarEvent> events,
         DateTimeOffset now,
         TimeSpan leadTime,
-        IReadOnlySet<string> remindedHashes)
+        IReadOnlySet<string> remindedHashes,
+        bool ignoreEventsWithoutMeetingLink = false)
     {
         var remindAtOrAfter = now - LateDisplayGrace;
         var reminderHorizon = now + leadTime;
@@ -18,6 +19,7 @@ public static class ReminderPolicy
                 !evt.IsAllDay &&
                 !evt.IsCancelled &&
                 !string.Equals(evt.ResponseStatus, "Declined", StringComparison.OrdinalIgnoreCase) &&
+                (!ignoreEventsWithoutMeetingLink || JoinLinkSelector.IsWebUrl(evt.JoinUrl)) &&
                 evt.End > evt.Start &&
                 evt.Start >= remindAtOrAfter &&
                 evt.Start <= reminderHorizon &&

@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using FullScreenOutlookReminders.Core;
 
@@ -10,6 +13,7 @@ namespace FullScreenOutlookReminders;
 public partial class ReminderWindow : Window
 {
     private readonly CalendarEvent calendarEvent;
+    private readonly Rectangle? screenBounds;
     private readonly DispatcherTimer timer = new()
     {
         Interval = TimeSpan.FromMilliseconds(250),
@@ -17,10 +21,14 @@ public partial class ReminderWindow : Window
     private readonly TimeSpan? autoDismiss;
     private readonly DateTimeOffset openedAt = DateTimeOffset.UtcNow;
 
-    public ReminderWindow(CalendarEvent calendarEvent, TimeSpan? autoDismiss = null)
+    public ReminderWindow(
+        CalendarEvent calendarEvent,
+        Rectangle? screenBounds = null,
+        TimeSpan? autoDismiss = null)
     {
         InitializeComponent();
         this.calendarEvent = calendarEvent;
+        this.screenBounds = screenBounds;
         this.autoDismiss = autoDismiss;
         SubjectText.Text = calendarEvent.Subject;
         StartLabel.Text = calendarEvent.Start <= DateTimeOffset.UtcNow
@@ -40,10 +48,15 @@ public partial class ReminderWindow : Window
         timer.Tick += Timer_Tick;
         Loaded += (_, _) =>
         {
+            PlaceOnScreen();
             UpdateCountdown();
             timer.Start();
         };
     }
+
+    public event Action? Dismissed;
+    public event Action? Snoozed;
+    public event Action? JoinRequested;
 
     private void Timer_Tick(object? sender, EventArgs e)
     {
@@ -60,22 +73,48 @@ public partial class ReminderWindow : Window
         var now = DateTimeOffset.UtcNow;
         CountdownText.Text = ReminderPolicy.FormatCountdown(calendarEvent.Start, now);
         if (calendarEvent.Start <= now) StartLabel.Text = "Meeting started";
+        SnoozeButton.Visibility =
+            SnoozePolicy.GetNextWake(calendarEvent.Start, now) is null
+                ? Visibility.Collapsed
+                : Visibility.Visible;
     }
 
     private void Join_Click(object sender, RoutedEventArgs e)
     {
         if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) return;
-        Process.Start(new ProcessStartInfo(calendarEvent.JoinUrl!)
-        {
-            UseShellExecute = true,
-        });
+        JoinRequested?.Invoke();
     }
 
-    private void Dismiss_Click(object sender, RoutedEventArgs e) => Close();
+    private void Snooze_Click(object sender, RoutedEventArgs e)
+    {
+        if (SnoozePolicy.GetNextWake(calendarEvent.Start, DateTimeOffset.UtcNow) is null) return;
+        Snoozed?.Invoke();
+    }
+
+    private void Dismiss_Click(object sender, RoutedEventArgs e) => RequestDismiss();
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) Close();
+        if (e.Key == Key.Escape) RequestDismiss();
+    }
+
+    private void RequestDismiss()
+    {
+        if (Dismissed is null) Close();
+        else Dismissed.Invoke();
+    }
+
+    private void PlaceOnScreen()
+    {
+        if (screenBounds is not { } bounds) return;
+        _ = SetWindowPos(
+            new WindowInteropHelper(this).Handle,
+            -1,
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            0x0040);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -83,4 +122,14 @@ public partial class ReminderWindow : Window
         timer.Stop();
         base.OnClosing(e);
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr window,
+        int insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
 }

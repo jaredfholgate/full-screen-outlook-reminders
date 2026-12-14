@@ -4,7 +4,7 @@
         Title="Meeting reminder"
         WindowStyle="None"
         ResizeMode="NoResize"
-        WindowState="Maximized"
+        WindowState="Normal"
         Topmost="True"
         Background="#080B12"
         Foreground="White"
@@ -59,11 +59,19 @@
                     FontSize="24"/>
         </StackPanel>
 
-        <Button Grid.Row="2"
-                Width="150"
-                Height="46"
-                HorizontalAlignment="Center"
-                Click="Dismiss_Click"
-                Content="Dismiss"/>
+        <StackPanel Grid.Row="2"
+                    HorizontalAlignment="Center"
+                    Orientation="Horizontal">
+            <Button x:Name="SnoozeButton"
+                    Width="170"
+                    Height="46"
+                    Margin="0,0,12,0"
+                    Click="Snooze_Click"
+                    Content="Snooze to next minute"/>
+            <Button Width="150"
+                    Height="46"
+                    Click="Dismiss_Click"
+                    Content="Dismiss"/>
+        </StackPanel>
     </Grid>
 </Window>

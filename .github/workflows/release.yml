@@ -1,0 +1,88 @@
+name: Release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and upload Windows release
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore FullScreenOutlookReminders.slnx
+
+      - name: Test
+        run: dotnet test FullScreenOutlookReminders.slnx -c Release --no-restore --verbosity normal
+
+      - name: Resolve release version
+        id: release-version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG.TrimStart('v', 'V')
+          $parsed = $null
+          if (-not [Version]::TryParse($version, [ref]$parsed)) {
+            throw "Release tag '$env:RELEASE_TAG' is not a numeric vX.Y.Z version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish self-contained app
+        run: >-
+          dotnet publish src\FullScreenOutlookReminders\FullScreenOutlookReminders.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:Version=${{ steps.release-version.outputs.version }}
+          -o artifacts\win-x64
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts\release | Out-Null
+          Compress-Archive `
+            -Path artifacts\win-x64\FullScreenOutlookReminders.exe, `
+                  artifacts\win-x64\README.md, `
+                  artifacts\win-x64\THIRD-PARTY-NOTICES.txt `
+            -DestinationPath artifacts\release\FullScreenOutlookReminders-win-x64.zip `
+            -Force
+          $files = @(
+            'artifacts\win-x64\FullScreenOutlookReminders.exe',
+            'artifacts\win-x64\THIRD-PARTY-NOTICES.txt'
+          )
+          $manifest = $files | ForEach-Object {
+            $hash = (Get-FileHash $_ -Algorithm SHA256).Hash
+            "$hash  $(Split-Path $_ -Leaf)"
+          }
+          $manifest | Set-Content `
+            -Path artifacts\release\FullScreenOutlookReminders-win-x64.sha256 `
+            -Encoding ascii
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: pwsh
+        run: >-
+          gh release upload $env:RELEASE_TAG
+          artifacts\release\FullScreenOutlookReminders-win-x64.zip
+          artifacts\release\FullScreenOutlookReminders-win-x64.sha256
+          artifacts\win-x64\FullScreenOutlookReminders.exe
+          artifacts\win-x64\THIRD-PARTY-NOTICES.txt
+          --clobber

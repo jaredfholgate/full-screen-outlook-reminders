@@ -10,24 +10,31 @@ namespace FullScreenOutlookReminders;
 public partial class App : System.Windows.Application
 {
     private const string SingleInstanceName = @"Local\FullScreenOutlookReminders";
-    private readonly CancellationTokenSource shutdown = new();
     private Mutex? singleInstance;
     private EventWaitHandle? showSignal;
     private WindowsStartupRegistration? startup;
     private CalendarReminderCoordinator? coordinator;
+    private UpdateCoordinator? updates;
     private TrayController? tray;
     private MainWindow? settingsWindow;
-    private readonly Queue<CalendarEvent> reminders = [];
-    private ReminderWindow? activeReminder;
+    private readonly ReminderWindowQueue reminders = new();
+    private ReminderDisplayGroup? activeReminder;
     private bool exiting;
 
     internal bool IsExiting => exiting;
+    internal bool HasActiveReminder => activeReminder is not null;
 
     internal void ShowDemoFromWindow() => ShowDemo([]);
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Contains("--apply-update", StringComparer.OrdinalIgnoreCase))
+        {
+            Shutdown(await WindowsUpdateInstaller.ApplyAsync(e.Args));
+            return;
+        }
 
         if (e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase))
         {
@@ -58,15 +65,10 @@ public partial class App : System.Windows.Application
             calendar,
             DateTimeOffset.UtcNow);
         coordinator.ReminderReady += QueueReminder;
+        updates = new UpdateCoordinator(dataPath);
+        updates.TryCleanStaging();
 
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
-        tray = new TrayController(
-            ShowSettings,
-            () => _ = coordinator.RefreshAsync(),
-            () => _ = coordinator.SignInAsync(),
-            () => ShowDemo([]),
-            ExitApplication);
-        tray.Icon = System.Drawing.SystemIcons.Application;
 
         await coordinator.InitializeAsync();
         try
@@ -77,7 +79,20 @@ public partial class App : System.Windows.Application
         {
             coordinator.ReportStartupError(ex.Message);
         }
-        settingsWindow = new MainWindow(coordinator, startup);
+        settingsWindow = new MainWindow(coordinator, startup, updates);
+        tray = new TrayController(
+            ShowSettings,
+            () => _ = coordinator.RefreshAsync(),
+            () => _ = coordinator.SignInAsync(),
+            () => ShowDemo([]),
+            () =>
+            {
+                ShowSettings();
+                _ = updates.CheckAsync();
+            },
+            () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
+            PreviewReminder,
+            ExitApplication);
 
         ThreadPool.RegisterWaitForSingleObject(
             showSignal,
@@ -88,6 +103,8 @@ public partial class App : System.Windows.Application
 
         if (!e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase))
             ShowSettings();
+        if (coordinator.Settings.AutomaticUpdateChecks)
+            _ = updates.CheckAsync();
     }
 
     private void ShowSettings()
@@ -100,21 +117,53 @@ public partial class App : System.Windows.Application
 
     private void QueueReminder(CalendarEvent calendarEvent)
     {
-        reminders.Enqueue(calendarEvent);
+        if (!reminders.TryEnqueue(calendarEvent)) return;
         ShowNextReminder();
     }
 
     private void ShowNextReminder()
     {
-        if (activeReminder is not null || reminders.Count == 0) return;
-        var calendarEvent = reminders.Dequeue();
-        activeReminder = new ReminderWindow(calendarEvent);
-        activeReminder.Closed += (_, _) =>
+        if (!reminders.TryActivateNext(out var calendarEvent) || calendarEvent is null) return;
+        var group = new ReminderDisplayGroup(
+            calendarEvent,
+            coordinator?.Settings.ShowOnAllScreens ?? true);
+        activeReminder = group;
+        group.JoinRequested += () => OpenJoinLink(calendarEvent);
+        group.SnoozeRequested += requested => coordinator?.Snooze(requested);
+        group.Closed += () =>
         {
             activeReminder = null;
+            reminders.CompleteActive();
+            group.Dispose();
             ShowNextReminder();
         };
-        activeReminder.Show();
+    }
+
+    internal void PreviewReminder(CalendarEvent calendarEvent)
+    {
+        if (activeReminder?.IsFor(calendarEvent) == true)
+        {
+            activeReminder.Activate();
+            return;
+        }
+        QueueReminder(calendarEvent);
+    }
+
+    internal async Task<bool> InstallAvailableUpdateAsync()
+    {
+        if (updates is null) return false;
+        if (activeReminder is not null)
+        {
+            System.Windows.MessageBox.Show(
+                "Dismiss or snooze the current reminder before installing an update.",
+                "Outlook reminders",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return false;
+        }
+        if (!await updates.InstallAvailableAsync()) return false;
+        ExitApplication();
+        return true;
     }
 
     private void ShowDemo(IReadOnlyList<string> args)
@@ -132,12 +181,21 @@ public partial class App : System.Windows.Application
             Location: "Microsoft Teams",
             Organizer: "Outlook reminder demo",
             JoinUrl: "https://teams.microsoft.com/");
-        var window = new ReminderWindow(demo, autoDismiss > 0 ? TimeSpan.FromSeconds(autoDismiss) : null);
-        window.Closed += (_, _) =>
+        if (coordinator is not null)
         {
-            if (coordinator is null && activeReminder is null) Shutdown();
+            PreviewReminder(demo);
+            return;
+        }
+        var group = new ReminderDisplayGroup(
+            demo,
+            showOnAllScreens: true,
+            autoDismiss > 0 ? TimeSpan.FromSeconds(autoDismiss) : null);
+        group.JoinRequested += () => OpenJoinLink(demo);
+        group.Closed += () =>
+        {
+            group.Dispose();
+            Shutdown();
         };
-        window.Show();
     }
 
     private static int ArgumentInt(IReadOnlyList<string> args, string name, int fallback)
@@ -151,19 +209,28 @@ public partial class App : System.Windows.Application
     {
         exiting = true;
         settingsWindow?.Close();
-        activeReminder?.Close();
+        activeReminder?.Dispose();
         Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         exiting = true;
-        shutdown.Cancel();
         tray?.Dispose();
+        updates?.Dispose();
         coordinator?.Dispose();
+        activeReminder?.Dispose();
         showSignal?.Dispose();
         singleInstance?.Dispose();
-        shutdown.Dispose();
         base.OnExit(e);
+    }
+
+    private static void OpenJoinLink(CalendarEvent calendarEvent)
+    {
+        if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) return;
+        Process.Start(new ProcessStartInfo(calendarEvent.JoinUrl!)
+        {
+            UseShellExecute = true,
+        });
     }
 }
