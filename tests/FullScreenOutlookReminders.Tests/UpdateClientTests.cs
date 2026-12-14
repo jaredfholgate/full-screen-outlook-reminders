@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using FullScreenOutlookReminders.Core;
 
 namespace FullScreenOutlookReminders.Tests;
@@ -27,6 +28,59 @@ public sealed class UpdateClientTests
     }
 
     [Fact]
+    public async Task CheckAsync_NoPublishedReleaseAfterConfirmedRepository()
+    {
+        using var http = new HttpClient(new ResponseHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/releases/latest", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK)));
+
+        var result = await new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3));
+
+        Assert.Null(result.LatestVersion);
+        Assert.Null(result.Available);
+    }
+
+    [Fact]
+    public async Task CheckAsync_DoesNotTreatMissingRepositoryAsNoRelease()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound)));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3)));
+
+        Assert.Contains("missing or inaccessible", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CheckAsync_ReturnsLatestVersionWhenAlreadyCurrent()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ReleaseJson("v1.2.3")),
+            }));
+
+        var result = await new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3, 0));
+
+        Assert.Equal(new Version(1, 2, 3), result.LatestVersion);
+        Assert.Null(result.Available);
+    }
+
+    [Fact]
+    public async Task CheckAsync_ReportsUpstreamFailure()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3)));
+
+        Assert.Contains("503", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parse_RejectsUnexpectedAssetHost()
     {
         var json = ReleaseJson("v1.2.3").Replace(
@@ -36,6 +90,17 @@ public sealed class UpdateClientTests
 
         Assert.Throws<InvalidDataException>(
             () => GitHubUpdateClient.Parse(json, new Version(1, 2, 2)));
+    }
+
+    [Fact]
+    public void Parse_RejectsReleaseMissingRequiredAsset()
+    {
+        var release = JsonNode.Parse(ReleaseJson("v1.2.3"))!;
+        release["assets"]!.AsArray().RemoveAt(1);
+
+        var error = Assert.Throws<InvalidDataException>(
+            () => GitHubUpdateClient.Parse(release.ToJsonString(), new Version(1, 2, 2)));
+        Assert.Contains(GitHubUpdateClient.NoticeAsset, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -140,6 +205,19 @@ public sealed class UpdateClientTests
                 Content = new ByteArrayContent(content),
                 RequestMessage = request,
             });
+        }
+    }
+
+    private sealed class ResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> response)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var result = response(request);
+            result.RequestMessage = request;
+            return Task.FromResult(result);
         }
     }
 }

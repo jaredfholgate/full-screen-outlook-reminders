@@ -1,12 +1,38 @@
 # Full-screen Outlook reminders
 
-A native Windows tray and taskbar app that shows a full-screen Outlook meeting reminder one minute before meetings by default. The reminder appears on every connected screen by default; **Settings** can limit it to the primary screen. The lead time is configurable from 0 to 60 minutes and is saved locally.
+A native Windows tray and taskbar app that turns Outlook meetings into prominent full-screen reminders with a live countdown. It is intended for people who are prone to missing standard calendar notifications or losing track of an approaching meeting while focused elsewhere. Some neurodivergent people may find the stronger visual interruption useful, as may anyone who benefits from a clearer transition into the next meeting.
 
-The reminder shows a live countdown, meeting details, and a **Join meeting** button. **Snooze** is available above one minute remaining and returns at the next whole-minute countdown boundary. Escape or **Dismiss** closes every screen. Cancelled, declined, and all-day events are excluded; **Settings** can also ignore events without a detected meeting link.
+![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
 
-The tray context menu lists the next ten eligible events with the closest first. Selecting one opens that reminder; left-clicking the tray icon opens the nearest one, even after dismissal. Repeated refreshes and restarts do not repeat scheduled reminders, while manual previews remain available.
+With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. **Snooze**, **Pause**, and **Dismiss** remain available, and overlapping meetings can be selected from the reminder.
 
-The current interface is dark-only. It does not yet follow the Windows light/dark theme.
+The app is independent and unofficial. Although the author works for Microsoft, this app is not a Microsoft product and is not affiliated with, endorsed by, or supported by Microsoft.
+
+## Settings
+
+All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
+
+| Setting | Default | Behavior |
+|---|---|---|
+| Show reminders | 1 minute | Minutes accept 0-60 in exact whole-second increments; seconds accept 0-3600 whole seconds. Controls the countdown lead time and when a reminder becomes due. |
+| Snooze interval | 1 minute | Minutes accept 1/60-60, converted to exact whole seconds; seconds accept 1-3600. Snooze is hidden when no later reminder time exists before the meeting starts. |
+| Events shown in the tray menu | 10 | 1-50 eligible upcoming events, ordered through the existing upcoming-event policy. |
+| Start with Windows | On | Adds or removes the current-user background launch entry. Windows startup uses `--background`. |
+| Appearance | Follow system | Follow system, Light, or Dark. |
+| Show each reminder on all connected screens | On | Off limits the reminder to the primary screen. |
+| Ignore events without a detected meeting link | Off | On excludes meetings without a validated supported meeting URL. When off, a missing-link event can open its exact Outlook calendar item instead. |
+| Privacy mode | Off | Hides meeting details until **Reveal meeting details** is selected on that reminder. |
+| Meeting responses to show | Accepted / organizer | Independently select Accepted / organizer, Tentative, Not responded, Declined, and Other / unknown. At least one response type is required. Cancelled and all-day events remain excluded. |
+| Play a sound for reminders | On | Applies only to automatic reminder playback; manual tray previews do not play a sound. |
+| Reminder sound | Exclamation | Exclamation, Asterisk, Beep, Hand, or Question. **Preview** plays the selected built-in Windows sound. |
+| Look ahead for meetings | 48 hours | 1-168 hours. The calendar sync section shows sync progress, last result, and selected calendar failures. |
+| Calendars | Primary calendar | The primary calendar is always included. Other calendars are selectable only from the signed-in Outlook account, and unavailable saved calendars remain visible so they can be removed. |
+| Check for stable updates automatically at startup | Off | Manual **Check for updates** is always available in Settings. A repository with no published stable release is shown as such, rather than as an update error. |
+| Automatically install verified updates and restart | Off | Opt-in consent to future unattended stable updates. It requires automatic checks. Installation/restart is deferred while a reminder or Outlook sign-in window is open, calendar data is unavailable, or an undismissed reminder is due within five minutes. |
+
+The **Account** section identifies the authenticated Outlook account by display name and email when Outlook provides it. **Sign in or retry** and **Switch account** clear stale account identity, and an unavailable profile is shown explicitly rather than inferred from Windows or a calendar name. The separate **Calendar sync** section contains refresh status, look-ahead, calendar choices, and **Refresh now**.
+
+**Pause** holds automatic reminders for 15 minutes, 30 minutes, one hour, or until resumed, and the pause is persisted. Escape or **Dismiss** closes every screen. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, pause/resume, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
 
 ## Authentication and privacy
 
@@ -14,7 +40,7 @@ The application deliberately uses the Outlook-on-the-web authentication mechanis
 
 1. A hidden WebView2 loads Outlook on the web and uses Windows single sign-on. If silent sign-in stalls, the sign-in window becomes visible.
 1. Outlook's own bearer token is captured from its service requests and retained in memory only.
-1. The token authenticates requests to Outlook REST `calendarview`, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
+1. The token authenticates requests to Outlook REST account, calendar, and `calendarview` endpoints, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
 
 Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, and hashed reminder occurrence identifiers used for deduplication, are stored under `%LOCALAPPDATA%\FullScreenOutlookReminders`. Tokens and event details are not written to disk or logged.
 
@@ -36,7 +62,7 @@ To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup r
 dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
 ```
 
-`--demo-auto-dismiss=3` is available for automated smoke checks. The demo never contacts Outlook and does not change Windows startup settings.
+`--demo-auto-dismiss=3` is available for automated smoke checks, and `--demo-no-link` previews the exact-calendar-item fallback. The demo never contacts Outlook and does not change Windows startup settings.
 
 ## Build and install
 
@@ -51,9 +77,9 @@ dotnet publish src\FullScreenOutlookReminders `
 
 Copy `artifacts\win-x64\FullScreenOutlookReminders.exe` to a permanent writable folder such as `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run it. The published executable is self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
 
-The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected.
+The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected. A selected calendar that fails to sync is reported while successful calendars continue to work.
 
-Automatic update checks are off by default and can be enabled in **Settings**. Manual checks are always available. A download is never installed until the user confirms **Install and restart**. Update assets are selected from this repository's latest GitHub release and SHA-256 checked before replacement; the current per-user installation path is required. Releases are not code-signed, so a checksum is integrity checking, not authentication or a code-signing guarantee.
+The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Update assets and URLs are selected from this repository's latest GitHub release, then SHA-256 checked before replacement; the current per-user installation path is required. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
 
 ## Continuous integration and releases
 
@@ -63,4 +89,4 @@ Publishing a GitHub release runs the **Release assets** workflow against that re
 
 ## Attribution
 
-`Services\OwaTokenProvider.cs` is adapted from `src\Companion.Core\OwaTokenProvider.cs` in [shanselman/opencalendarcompanion](https://github.com/shanselman/opencalendarcompanion). The Outlook REST flow and join-link behavior follow `src\OpenCalendarCompanion\OutlookRestSource.cs`. The upstream project is MIT licensed; its required copyright and license notice is included in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+`Services\OwaTokenProvider.cs`, Outlook origin/pagination checks, and join-link handling are adapted from the corresponding Microsoft 365 security hardening in [shanselman/opencalendarcompanion](https://github.com/shanselman/opencalendarcompanion), including [PR #83](https://github.com/shanselman/opencalendarcompanion/pull/83). The upstream project is MIT licensed; its required copyright and license notice is included in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

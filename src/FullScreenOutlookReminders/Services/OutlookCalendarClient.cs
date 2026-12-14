@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.IO;
 using System.Text.Json.Nodes;
 using FullScreenOutlookReminders.Core;
 
@@ -8,60 +9,207 @@ namespace FullScreenOutlookReminders.Services;
 
 public sealed class OutlookCalendarClient
 {
+    private const int MaxEvents = 2000;
     private const string Select =
-        "Id,Subject,Start,End,IsAllDay,IsCancelled,ResponseStatus,Location,Organizer,OnlineMeeting,OnlineMeetingUrl,BodyPreview";
+        "Id,Subject,Start,End,IsAllDay,IsCancelled,IsOrganizer,ResponseStatus,Location,Organizer,OnlineMeeting,OnlineMeetingUrl,BodyPreview,WebLink";
 
     private readonly IOutlookTokenProvider tokens;
-    private readonly HttpClient http = new()
+    private readonly HttpClient http;
+
+    public OutlookCalendarClient(
+        IOutlookTokenProvider tokens,
+        HttpClient? client = null)
     {
-        Timeout = TimeSpan.FromSeconds(30),
-    };
+        this.tokens = tokens;
+        http = client ?? new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+    }
 
-    public OutlookCalendarClient(IOutlookTokenProvider tokens) => this.tokens = tokens;
-
-    public async Task<IReadOnlyList<CalendarEvent>> GetEventsAsync(
+    public async Task<CalendarFetchResult> GetEventsAsync(
         DateTimeOffset start,
         DateTimeOffset end,
+        IReadOnlyList<OutlookCalendarInfo> calendars,
+        IReadOnlyCollection<string> selectedCalendarIds,
         CancellationToken cancellationToken = default)
     {
         var range =
             $"startDateTime={start.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffffffZ}" +
             $"&endDateTime={end.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffffffZ}" +
             $"&$top=250&$orderby=Start/DateTime&$select={Select}";
-        var next = $"{tokens.Host}/api/v2.0/me/calendarview?{range}";
+        if (!Uri.TryCreate(tokens.Host, UriKind.Absolute, out var apiHost) ||
+            !M365Origins.IsOutlookOrigin(apiHost))
+        {
+            throw new InvalidDataException("Outlook returned an unsupported API origin.");
+        }
+        var events = new List<CalendarEvent>();
+        events.AddRange(await GetCalendarEventsAsync(
+            $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendarview?{range}",
+            null,
+            null,
+            cancellationToken));
+        var defaultId = calendars.FirstOrDefault(calendar => calendar.IsDefault)?.Id;
+        var failures = new List<string>();
+        foreach (var calendarId in selectedCalendarIds
+                     .Where(id => !string.Equals(id, defaultId, StringComparison.Ordinal))
+                     .Distinct(StringComparer.Ordinal))
+        {
+            var calendar = calendars.FirstOrDefault(item =>
+                item.Id.Equals(calendarId, StringComparison.Ordinal));
+            try
+            {
+                events.AddRange(await GetCalendarEventsAsync(
+                    $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendars/{Uri.EscapeDataString(calendarId)}/calendarview?{range}",
+                    calendarId,
+                    calendar?.Name ?? "Selected calendar",
+                    cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                failures.Add(calendar?.Name ?? calendarId);
+            }
+        }
+        return new CalendarFetchResult(events, failures);
+    }
+
+    public async Task<IReadOnlyList<OutlookCalendarInfo>> GetCalendarsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(tokens.Host, UriKind.Absolute, out var apiHost) ||
+            !M365Origins.IsOutlookOrigin(apiHost))
+        {
+            throw new InvalidDataException("Outlook returned an unsupported API origin.");
+        }
+        string? next =
+            $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendars?$top=100&$select=Id,Name,IsDefaultCalendar,Owner";
+        var calendars = new List<OutlookCalendarInfo>();
+        while (next is not null)
+        {
+            var result = await GetJsonAsync(new Uri(next), cancellationToken);
+            var json = result.Json;
+            foreach (var item in json["value"]!.AsArray())
+            {
+                if (MapCalendar(item!) is { } calendar) calendars.Add(calendar);
+            }
+            next = PagedRequests.Next(json, result.Url, calendars.Count, 100);
+        }
+        return calendars;
+    }
+
+    public async Task<OutlookAccountInfo> GetAccountAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(tokens.Host, UriKind.Absolute, out var apiHost) ||
+            !M365Origins.IsOutlookOrigin(apiHost))
+        {
+            throw new InvalidDataException("Outlook returned an unsupported API origin.");
+        }
+        var result = await GetJsonAsync(
+            new Uri(
+                $"{apiHost.GetLeftPart(UriPartial.Authority)}" +
+                "/api/v2.0/me?$select=DisplayName,EmailAddress"),
+            cancellationToken);
+        var displayName = result.Json["DisplayName"]?.GetValue<string>()?.Trim();
+        var emailAddress = result.Json["EmailAddress"]?.GetValue<string>()?.Trim();
+        if (string.IsNullOrWhiteSpace(displayName) &&
+            string.IsNullOrWhiteSpace(emailAddress))
+        {
+            throw new InvalidDataException("Outlook did not return the signed-in account.");
+        }
+        return new OutlookAccountInfo(
+            string.IsNullOrWhiteSpace(displayName) ? emailAddress! : displayName,
+            emailAddress ?? string.Empty);
+    }
+
+    private async Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(
+        string startUrl,
+        string? calendarId,
+        string? calendarName,
+        CancellationToken cancellationToken)
+    {
+        string? next = startUrl;
         var events = new List<CalendarEvent>();
         while (next is not null)
         {
-            var json = await GetJsonAsync(next, cancellationToken);
+            var result = await GetJsonAsync(new Uri(next), cancellationToken);
+            var json = result.Json;
             foreach (var item in json["value"]!.AsArray())
             {
-                if (Map(item!) is { } calendarEvent) events.Add(calendarEvent);
+                if (Map(item!) is { } calendarEvent)
+                {
+                    events.Add(calendarEvent with
+                    {
+                        CalendarId = calendarId,
+                        CalendarName = calendarName,
+                    });
+                }
             }
-            next = (string?)json["@odata.nextLink"];
+            next = PagedRequests.Next(json, result.Url, events.Count, MaxEvents);
         }
         return events;
     }
 
-    private async Task<JsonNode> GetJsonAsync(string url, CancellationToken cancellationToken)
+    private async Task<(JsonNode Json, Uri Url)> GetJsonAsync(
+        Uri url,
+        CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
         {
             var authorization = (await tokens.GetTokenAsync()).Split(' ', 2);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new AuthenticationHeaderValue(
-                authorization[0],
-                authorization.Length > 1 ? authorization[1] : null);
-            request.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
-            using var response = await http.SendAsync(request, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+            var current = url;
+            for (var redirectCount = 0; ; redirectCount++)
             {
-                tokens.Invalidate();
-                continue;
+                if (!OutlookHttpBoundary.IsSameOrigin(current, url))
+                    throw new InvalidDataException("Outlook refused a cross-origin request.");
+                using var request = new HttpRequestMessage(HttpMethod.Get, current);
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    authorization[0],
+                    authorization.Length > 1 ? authorization[1] : null);
+                request.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
+                using var response = await http.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken);
+                if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+                {
+                    tokens.Invalidate();
+                    break;
+                }
+                if (IsRedirect(response.StatusCode))
+                {
+                    var redirect = OutlookHttpBoundary.Redirect(
+                        current,
+                        response.Headers.Location?.OriginalString,
+                        redirectCount);
+                    if (redirect is null)
+                        throw new InvalidDataException("Outlook refused an unsafe redirect.");
+                    current = redirect;
+                    continue;
+                }
+                response.EnsureSuccessStatusCode();
+                return (
+                    JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!,
+                    current);
             }
-            response.EnsureSuccessStatusCode();
-            return JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!;
         }
     }
+
+    private static bool IsRedirect(HttpStatusCode status) =>
+        status is
+            HttpStatusCode.Moved or
+            HttpStatusCode.Redirect or
+            HttpStatusCode.RedirectMethod or
+            HttpStatusCode.TemporaryRedirect or
+            (HttpStatusCode)308;
 
     internal static CalendarEvent? Map(JsonNode item)
     {
@@ -98,7 +246,35 @@ public sealed class OutlookCalendarClient
                 String("OnlineMeetingUrl"),
                 String("Location", "DisplayName"),
                 String("Location", "LocationUri"),
-                String("BodyPreview")));
+                String("BodyPreview")),
+            M365Origins.IsOutlookWebLink(String("WebLink"))
+                ? String("WebLink")
+                : null,
+            item["IsOrganizer"]?.GetValue<bool>() ?? false);
+    }
+
+    private static OutlookCalendarInfo? MapCalendar(JsonNode item)
+    {
+        string? String(params string[] path)
+        {
+            JsonNode? node = item;
+            foreach (var segment in path)
+            {
+                node = node?[segment];
+                if (node is null) return null;
+            }
+            return node.GetValueKind() == System.Text.Json.JsonValueKind.String
+                ? node.GetValue<string>()
+                : null;
+        }
+        var id = String("Id");
+        return id is null
+            ? null
+            : new OutlookCalendarInfo(
+                id,
+                String("Name") ?? "Calendar",
+                item["IsDefaultCalendar"]?.GetValue<bool>() ?? false,
+                String("Owner", "Address"));
     }
 
     private static DateTimeOffset? ParseUtc(string? value)

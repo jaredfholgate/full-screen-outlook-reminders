@@ -9,21 +9,36 @@ public sealed class SettingsStoreTests
     {
         var directory = Path.Combine(Path.GetTempPath(), "outlook-reminder-tests", Guid.NewGuid().ToString("N"));
         var store = new SettingsStore(Path.Combine(directory, "settings.json"));
-        var expected = new AppSettings
+        var expected = AppSettings.Normalize(new AppSettings
         {
             LeadMinutes = 7,
             StartWithWindows = false,
             AutomaticUpdateChecks = true,
+            AutomaticUpgrades = true,
             ShowOnAllScreens = false,
             IgnoreEventsWithoutMeetingLink = true,
-        };
+            CalendarLookAheadHours = 72,
+            UpcomingMeetingCount = 15,
+            LeadSeconds = 30,
+            LeadTimeInSeconds = true,
+            SnoozeSeconds = 120,
+            SnoozeTimeInSeconds = true,
+            IncludedResponseStatuses = ["Accepted", "Tentative"],
+            SelectedCalendarIds = ["calendar-2"],
+            Theme = "Light",
+            PlayReminderSound = false,
+            ReminderSound = "Asterisk",
+            PrivacyMode = true,
+        });
         try
         {
             await store.SaveAsync(expected);
 
             var actual = await store.LoadAsync();
 
-            Assert.Equal(expected, actual);
+            Assert.Equal(
+                System.Text.Json.JsonSerializer.Serialize(expected),
+                System.Text.Json.JsonSerializer.Serialize(actual));
         }
         finally
         {
@@ -51,6 +66,7 @@ public sealed class SettingsStoreTests
             var actual = await new SettingsStore(path).LoadAsync();
 
             Assert.False(actual.AutomaticUpdateChecks);
+            Assert.False(actual.AutomaticUpgrades);
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
         }
@@ -72,4 +88,98 @@ public sealed class SettingsStoreTests
             current,
             current with { LeadMinutes = 6 }));
     }
+
+    [Fact]
+    public void Normalize_AutomaticUpgradesRequireAutomaticChecks()
+    {
+        var settings = AppSettings.Normalize(new AppSettings
+        {
+            AutomaticUpdateChecks = false,
+            AutomaticUpgrades = true,
+        });
+
+        Assert.True(settings.AutomaticUpdateChecks);
+        Assert.True(settings.AutomaticUpgrades);
+    }
+
+    [Fact]
+    public void Normalize_MigratesLegacyLeadAndAddsNewDefaults()
+    {
+        var migrated = AppSettings.Normalize(new AppSettings
+        {
+            LeadMinutes = 2,
+            LeadSeconds = null,
+            CalendarLookAheadHours = 0,
+            UpcomingMeetingCount = 0,
+            SnoozeSeconds = 0,
+        });
+
+        Assert.Equal(120, AppSettings.EffectiveLeadSeconds(migrated));
+        Assert.Equal(48, migrated.CalendarLookAheadHours);
+        Assert.Equal(10, migrated.UpcomingMeetingCount);
+        Assert.Equal(60, AppSettings.EffectiveSnoozeSeconds(migrated));
+    }
+
+    [Fact]
+    public void EffectiveDuration_UsesCanonicalSecondsAndUnitEquivalence()
+    {
+        var minutes = new AppSettings { LeadSeconds = 60, LeadTimeInSeconds = false };
+        var seconds = new AppSettings { LeadSeconds = 60, LeadTimeInSeconds = true };
+        var thirtySeconds = new AppSettings { LeadSeconds = 30, LeadTimeInSeconds = true };
+
+        Assert.False(AppSettings.LeadTimeChanged(minutes, seconds));
+        Assert.True(AppSettings.LeadTimeChanged(minutes, thirtySeconds));
+    }
+
+    [Fact]
+    public void CalendarRange_UsesConfiguredLookAhead()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var end = AppSettings.CalendarLookAheadEnd(
+            now,
+            new AppSettings { CalendarLookAheadHours = 72 });
+
+        Assert.Equal(now.AddHours(72), end);
+    }
+
+    [Theory]
+    [InlineData("30", true, true, true, 30)]
+    [InlineData("0.5", false, true, true, 30)]
+    [InlineData("1.25", false, true, true, 75)]
+    [InlineData("0.01", false, true, false, 0)]
+    [InlineData("0", true, false, false, 0)]
+    [InlineData("3601", true, true, false, 0)]
+    public void DurationInput_ValidatesExactSeconds(
+        string input,
+        bool inSeconds,
+        bool allowZero,
+        bool expected,
+        int expectedSeconds)
+    {
+        var success = SettingsInput.TryReadDurationSeconds(
+            input,
+            inSeconds,
+            allowZero,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var seconds);
+
+        Assert.Equal(expected, success);
+        Assert.Equal(expectedSeconds, success ? seconds : 0);
+    }
+
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    [InlineData("50", true)]
+    [InlineData("51", false)]
+    [InlineData("1.5", false)]
+    public void IntegerInput_UsesDocumentedBounds(string input, bool expected) =>
+        Assert.Equal(
+            expected,
+            SettingsInput.TryReadBoundedInteger(
+                input,
+                1,
+                50,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out _));
 }

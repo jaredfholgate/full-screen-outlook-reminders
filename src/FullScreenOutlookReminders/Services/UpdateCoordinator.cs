@@ -14,6 +14,7 @@ public sealed class UpdateCoordinator : IDisposable
     };
     private readonly GitHubUpdateClient client;
     private readonly SemaphoreSlim checkGate = new(1, 1);
+    private readonly SemaphoreSlim installGate = new(1, 1);
     private readonly string dataPath;
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private bool disposed;
@@ -22,64 +23,101 @@ public sealed class UpdateCoordinator : IDisposable
     {
         this.dataPath = dataPath;
         client = new GitHubUpdateClient(http);
+        CurrentVersion = typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0);
     }
 
+    public Version CurrentVersion { get; }
+    public Version? LatestVersion { get; private set; }
     public AvailableUpdate? Available { get; private set; }
+    public bool HasChecked { get; private set; }
+    public bool IsChecking { get; private set; }
+    public bool IsInstalling { get; private set; }
+    public bool IsBusy => IsChecking || IsInstalling;
     public string Status { get; private set; } = "Updates are checked only when requested.";
     public event Action<string>? StatusChanged;
     public event Action<AvailableUpdate?>? AvailableChanged;
+    public event Action? StateChanged;
 
-    public async Task CheckAsync(Version? currentVersion = null)
+    internal void SetPreviewState(AvailableUpdate available)
+    {
+        LatestVersion = available.Version;
+        Available = available;
+        HasChecked = true;
+        Status = $"Version {DisplayVersion(available.Version)} is available.";
+    }
+
+    public async Task CheckAsync()
     {
         if (disposed || !await checkGate.WaitAsync(0)) return;
         try
         {
-            PublishStatus("Checking for updates...");
-            currentVersion ??= typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0);
-            Available = await client.CheckAsync(currentVersion);
+            IsChecking = true;
+            HasChecked = false;
+            LatestVersion = null;
+            Available = null;
+            ClearPreviousFailure();
+            PublishAvailable();
+            PublishStatus("Checking GitHub for the latest stable release...");
+            var result = await client.CheckAsync(CurrentVersion);
+            LatestVersion = result.LatestVersion;
+            Available = result.Available;
+            HasChecked = true;
             PublishStatus(
-                Available is null
-                    ? "You're on the latest version."
-                    : $"Version {Available.Version} is available. Install only after review.");
-            _ = dispatcher.InvokeAsync(() => AvailableChanged?.Invoke(Available));
+                LatestVersion is null
+                    ? "No published stable release is available yet."
+                    : Available is null
+                        ? $"No upgrade needed; latest stable version is {DisplayVersion(LatestVersion)}."
+                        : $"Version {DisplayVersion(Available.Version)} is available.");
+            PublishAvailable();
         }
         catch (Exception ex)
         {
+            Available = null;
+            LatestVersion = null;
+            PublishAvailable();
             PublishStatus($"Update check failed: {ex.Message}");
         }
         finally
         {
+            IsChecking = false;
+            PublishState();
             checkGate.Release();
         }
     }
 
     public async Task<bool> InstallAvailableAsync(CancellationToken cancellationToken = default)
     {
-        if (Available is null) return false;
-        var processPath = Environment.ProcessPath;
-        var localApplicationData =
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(processPath) ||
-            !UpdateInstallPolicy.IsExpectedInstallPath(processPath, localApplicationData))
-        {
-            PublishStatus("Updates can only be installed from the per-user installed copy.");
+        if (Available is not { } available ||
+            disposed ||
+            !await installGate.WaitAsync(0, cancellationToken))
             return false;
-        }
-        var installDirectory = Path.GetDirectoryName(processPath)!;
-        if (!CanWriteTo(installDirectory))
-        {
-            PublishStatus("The application folder is not writable, so this copy cannot self-update.");
-            return false;
-        }
-
+        IsInstalling = true;
+        PublishState();
         try
         {
+            var processPath = Environment.ProcessPath;
+            var localApplicationData =
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(processPath) ||
+                !UpdateInstallPolicy.IsExpectedInstallPath(processPath, localApplicationData))
+            {
+                PublishStatus("Updates can only be installed from the per-user installed copy.");
+                return false;
+            }
+            var installDirectory = Path.GetDirectoryName(processPath)!;
+            if (!CanWriteTo(installDirectory))
+            {
+                PublishStatus("The application folder is not writable, so this copy cannot self-update.");
+                return false;
+            }
+
             PublishStatus("Downloading and verifying update...");
             var staged = await client.StageAsync(
-                Available,
+                available,
                 Path.Combine(dataPath, "updates"),
                 cancellationToken);
             var noticeTarget = Path.Combine(installDirectory, GitHubUpdateClient.NoticeAsset);
+            PublishStatus("Starting the verified update installer...");
             WindowsUpdateInstaller.LaunchStaged(
                 staged,
                 processPath,
@@ -91,6 +129,12 @@ public sealed class UpdateCoordinator : IDisposable
         {
             PublishStatus($"Update could not be installed: {ex.Message}");
             return false;
+        }
+        finally
+        {
+            IsInstalling = false;
+            PublishState();
+            installGate.Release();
         }
     }
 
@@ -105,6 +149,8 @@ public sealed class UpdateCoordinator : IDisposable
         var path = Path.Combine(dataPath, "update-error.txt");
         if (File.Exists(path)) File.Delete(path);
     }
+
+    public void ReportDeferred(string status) => PublishStatus(status);
 
     public void TryCleanStaging()
     {
@@ -128,8 +174,27 @@ public sealed class UpdateCoordinator : IDisposable
     private void PublishStatus(string status)
     {
         Status = status;
-        _ = dispatcher.InvokeAsync(() => StatusChanged?.Invoke(status));
+        _ = dispatcher.InvokeAsync(() =>
+        {
+            StatusChanged?.Invoke(status);
+            StateChanged?.Invoke();
+        });
     }
+
+    private void PublishAvailable() =>
+        _ = dispatcher.InvokeAsync(() =>
+        {
+            AvailableChanged?.Invoke(Available);
+            StateChanged?.Invoke();
+        });
+
+    private void PublishState() =>
+        _ = dispatcher.InvokeAsync(() => StateChanged?.Invoke());
+
+    public static string DisplayVersion(Version version) =>
+        version.Revision > 0
+            ? version.ToString()
+            : version.ToString(Math.Max(2, version.Build >= 0 ? 3 : 2));
 
     private static bool CanWriteTo(string directory)
     {
@@ -154,6 +219,7 @@ public sealed class UpdateCoordinator : IDisposable
         if (disposed) return;
         disposed = true;
         checkGate.Dispose();
+        installGate.Dispose();
         http.Dispose();
     }
 }

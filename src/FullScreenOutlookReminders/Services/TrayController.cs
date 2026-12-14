@@ -8,14 +8,17 @@ public sealed class TrayController : IDisposable
 {
     private readonly NotifyIcon icon;
     private readonly Icon? applicationIcon;
+    private readonly Icon? pausedIcon;
     private readonly ContextMenuStrip menu = new();
     private readonly Action showSettings;
     private readonly Action refresh;
     private readonly Action signIn;
     private readonly Action demo;
-    private readonly Action checkUpdates;
     private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming;
     private readonly Action<CalendarEvent> preview;
+    private readonly Func<string?> pauseStatus;
+    private readonly Action resume;
+    private readonly Func<bool> privacyMode;
     private readonly Action exit;
 
     public TrayController(
@@ -23,22 +26,27 @@ public sealed class TrayController : IDisposable
         Action refresh,
         Action signIn,
         Action demo,
-        Action checkUpdates,
         Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming,
         Action<CalendarEvent> preview,
+        Func<string?> pauseStatus,
+        Action resume,
+        Func<bool> privacyMode,
         Action exit)
     {
         this.showSettings = showSettings;
         this.refresh = refresh;
         this.signIn = signIn;
         this.demo = demo;
-        this.checkUpdates = checkUpdates;
         this.upcoming = upcoming;
         this.preview = preview;
+        this.pauseStatus = pauseStatus;
+        this.resume = resume;
+        this.privacyMode = privacyMode;
         this.exit = exit;
         applicationIcon = Environment.ProcessPath is { } processPath
             ? Icon.ExtractAssociatedIcon(processPath)
             : null;
+        pausedIcon = AppIconProvider.PausedTrayIcon;
         menu.Opening += (_, _) => BuildMenu();
         BuildMenu();
         icon = new NotifyIcon
@@ -83,22 +91,34 @@ public sealed class TrayController : IDisposable
         {
             foreach (var meeting in calendar.Events)
             {
-                var subject = meeting.Subject.Length <= 60
-                    ? meeting.Subject
-                    : meeting.Subject[..57] + "...";
-                var label = $"{meeting.Start.ToLocalTime():ddd h:mm tt}  {subject}";
+                var label = MeetingPrivacy.TrayLabel(meeting, privacyMode());
                 menu.Items.Add(label, null, (_, _) => preview(meeting));
             }
         }
 
         menu.Items.Add(new ToolStripSeparator());
+        if (pauseStatus() is { } paused)
+        {
+            menu.Items.Add(new ToolStripMenuItem(paused) { Enabled = false });
+            menu.Items.Add("Resume reminders", null, (_, _) => resume());
+            menu.Items.Add(new ToolStripSeparator());
+        }
         menu.Items.Add("Open settings", null, (_, _) => showSettings());
         menu.Items.Add("Refresh calendar", null, (_, _) => refresh());
         menu.Items.Add("Sign in or retry", null, (_, _) => signIn());
-        menu.Items.Add("Check for updates", null, (_, _) => checkUpdates());
         menu.Items.Add("Show demo reminder", null, (_, _) => demo());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
+    }
+
+    public void UpdatePauseState(string? paused)
+    {
+        icon.Icon = paused is null
+            ? applicationIcon ?? SystemIcons.Application
+            : pausedIcon ?? applicationIcon ?? SystemIcons.Application;
+        icon.Text = paused is null
+            ? "Outlook reminders"
+            : "Outlook reminders - paused";
     }
 
     public void Dispose()
@@ -106,6 +126,7 @@ public sealed class TrayController : IDisposable
         icon.Visible = false;
         icon.Dispose();
         applicationIcon?.Dispose();
+        pausedIcon?.Dispose();
         menu.Dispose();
     }
 }

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using FullScreenOutlookReminders.Core;
 using CoreWebView2 = Microsoft.Web.WebView2.Core.CoreWebView2;
 
 namespace FullScreenOutlookReminders.Services;
@@ -20,6 +21,7 @@ public interface IOutlookTokenProvider : IDisposable
 // Copyright (c) 2026 Scott Hanselman. Licensed under the MIT License; see THIRD-PARTY-NOTICES.txt.
 public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
 {
+    private const string OutlookUrl = "https://outlook.office.com/mail/";
     private static readonly TimeSpan SignInPromptDelay = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan UnavailableDelay = TimeSpan.FromSeconds(45);
 
@@ -45,6 +47,8 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
     private bool capturedSinceNavigate;
 
     public string Host { get; private set; } = "https://outlook.office.com";
+    public bool IsSignInWindowVisible => signInVisible;
+    public event Action? IdentityInvalidated;
 
     public async Task InitializeAsync()
     {
@@ -69,12 +73,7 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
                     AllowSingleSignOnUsingOSPrimaryAccount = true,
                 });
             await webView.EnsureCoreWebView2Async(environment);
-            foreach (var filter in new[]
-                     {
-                         "*/owa/service.svc*",
-                         "*/api/v2.0/*",
-                         "*/search/api/*",
-                     })
+            foreach (var filter in M365Origins.CaptureFilters())
             {
                 webView.CoreWebView2.AddWebResourceRequestedFilter(
                     filter,
@@ -83,6 +82,17 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
             }
             webView.CoreWebView2.WebResourceRequested += OnRequest;
             webView.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
+            webView.CoreWebView2.NavigationStarting += (_, args) =>
+            {
+                if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var destination) ||
+                    M365Origins.MayNavigate(destination))
+                {
+                    if (destination is null) args.Cancel = true;
+                    return;
+                }
+                args.Cancel = true;
+                webView.CoreWebView2.Navigate(OutlookUrl);
+            };
             authWindow.Opacity = 1;
             HideSignIn();
             initialization.TrySetResult(string.Empty);
@@ -132,12 +142,13 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
     {
         token = null;
         tokenExpiry.Clear();
+        IdentityInvalidated?.Invoke();
     }
 
     private void LoadOutlook()
     {
         capturedSinceNavigate = false;
-        webView.CoreWebView2.Navigate("https://outlook.office.com/mail/");
+        webView.CoreWebView2.Navigate(OutlookUrl);
         promptTimer?.Stop();
         promptTimer = NewTimer(SignInPromptDelay, () =>
         {
@@ -204,15 +215,12 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
             authorization = "Bearer " + authorization;
 
         var uri = new Uri(args.Request.Uri);
-        if (!string.Equals(uri.Host, "graph.microsoft.com", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(uri.Host, "presence.teams.microsoft.com", StringComparison.OrdinalIgnoreCase))
-        {
-            Host = uri.GetLeftPart(UriPartial.Authority);
-        }
-        else
-        {
-            return;
-        }
+        var pageOrigin = Uri.TryCreate(webView.CoreWebView2.Source, UriKind.Absolute, out var current) &&
+                         current.Scheme == Uri.UriSchemeHttps
+            ? current
+            : new Uri(OutlookUrl);
+        if (M365Origins.ApiBaseFor(uri, pageOrigin) is not { } apiBase) return;
+        Host = apiBase;
 
         capturedSinceNavigate = true;
         token = authorization;

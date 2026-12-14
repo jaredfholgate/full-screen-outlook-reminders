@@ -6,8 +6,8 @@
         ResizeMode="NoResize"
         WindowState="Normal"
         Topmost="True"
-        Background="#080B12"
-        Foreground="White"
+        Background="{DynamicResource ReminderBackgroundBrush}"
+        Foreground="{DynamicResource ForegroundBrush}"
         ShowInTaskbar="True"
         KeyDown="Window_KeyDown">
     <Grid Margin="72">
@@ -19,7 +19,7 @@
 
         <TextBlock Grid.Row="0"
                    HorizontalAlignment="Right"
-                   Foreground="#AEB8CC"
+                   Foreground="{DynamicResource MutedBrush}"
                    Text="Press Esc to dismiss"/>
 
         <StackPanel Grid.Row="1"
@@ -29,7 +29,7 @@
             <TextBlock x:Name="StartLabel"
                        HorizontalAlignment="Center"
                        FontSize="20"
-                       Foreground="#AEB8CC"/>
+                       Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="CountdownText"
                        Margin="0,10,0,28"
                        HorizontalAlignment="Center"
@@ -46,17 +46,66 @@
                        Margin="0,22,0,0"
                        HorizontalAlignment="Center"
                        FontSize="24"
-                       Foreground="#CFD6E6"
+                       Foreground="{DynamicResource ReminderDetailBrush}"
                        TextAlignment="Center"
                        TextWrapping="Wrap"/>
-            <Button x:Name="JoinButton"
+            <Button x:Name="RevealButton"
+                    Width="210"
+                    Height="44"
+                    Margin="0,16,0,0"
+                    HorizontalAlignment="Center"
+                    Click="Reveal_Click"
+                    Content="Reveal meeting details"
+                    Visibility="Collapsed"/>
+            <StackPanel x:Name="OverlappingPanel"
+                        MaxWidth="920"
+                        Margin="0,28,0,0"
+                        Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,8"
+                           Foreground="{DynamicResource MutedBrush}"
+                           Text="Also overlapping"/>
+                <ItemsControl x:Name="OverlappingItems">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Height="36"
+                                    Margin="0,3"
+                                    Padding="14,0"
+                                    HorizontalContentAlignment="Left"
+                                    Click="OverlappingMeeting_Click"
+                                    ToolTip="{Binding ToolTip}">
+                                <TextBlock MaxWidth="860"
+                                           Text="{Binding Label}"
+                                           TextTrimming="CharacterEllipsis"
+                                           TextWrapping="NoWrap"/>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <TextBlock x:Name="MeetingLinkStatusText"
+                       MaxWidth="700"
+                       Margin="0,28,0,0"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}"
+                       FontSize="22"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"/>
+            <Button x:Name="PrimaryActionButton"
                     Width="230"
                     Height="64"
                     Margin="0,38,0,0"
                     HorizontalAlignment="Center"
-                    Click="Join_Click"
+                    Click="PrimaryAction_Click"
                     Content="Join meeting"
                     FontSize="24"/>
+            <Button x:Name="OpenOutlookButton"
+                    Width="230"
+                    Height="48"
+                    Margin="0,14,0,0"
+                    HorizontalAlignment="Center"
+                    Click="OpenOutlook_Click"
+                    Content="Open in Outlook"/>
         </StackPanel>
 
         <StackPanel Grid.Row="2"
@@ -64,14 +113,31 @@
                     Orientation="Horizontal">
             <Button x:Name="SnoozeButton"
                     Width="170"
-                    Height="46"
+                    Height="52"
                     Margin="0,0,12,0"
                     Click="Snooze_Click"
-                    Content="Snooze to next minute"/>
+                    Content="Snooze"
+                    FontSize="18"/>
+            <Button x:Name="PauseButton"
+                    Width="150"
+                    Height="52"
+                    Margin="0,0,12,0"
+                    Click="Pause_Click"
+                    Content="Pause"
+                    FontSize="18"/>
             <Button Width="150"
-                    Height="46"
+                    Height="52"
                     Click="Dismiss_Click"
-                    Content="Dismiss"/>
+                    Content="Dismiss"
+                    FontSize="18"/>
+            <Button x:Name="ResumeButton"
+                    Width="170"
+                    Height="52"
+                    Margin="12,0,0,0"
+                    Click="Resume_Click"
+                    Content="Resume reminders"
+                    FontSize="18"
+                    Visibility="Collapsed"/>
         </StackPanel>
     </Grid>
 </Window>

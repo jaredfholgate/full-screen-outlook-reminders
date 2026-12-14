@@ -18,6 +18,48 @@ public sealed class ReminderBehaviorTests
             SnoozePolicy.GetNextWake(Now.AddMinutes(3).AddSeconds(20), Now));
     }
 
+    [Fact]
+    public void Snooze_UsesConfiguredIntervalAndFinalMinuteFloor()
+    {
+        Assert.Equal(
+            Now.AddMinutes(1).AddSeconds(20),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(5).AddSeconds(20),
+                Now,
+                intervalSeconds: 120));
+        Assert.Equal(
+            Now.AddSeconds(20),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(1).AddSeconds(20),
+                Now,
+                intervalSeconds: 120));
+        Assert.Equal(
+            Now.AddSeconds(15),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(1).AddSeconds(15),
+                Now,
+                intervalSeconds: 30));
+    }
+
+    [Fact]
+    public void ReminderPolicy_SupportsThirtySecondLeadTime()
+    {
+        var meeting = Event("meeting", Now.AddSeconds(30));
+
+        Assert.Same(
+            meeting,
+            Assert.Single(ReminderPolicy.GetDue(
+                [meeting],
+                Now,
+                TimeSpan.FromSeconds(30),
+                new HashSet<string>())));
+        Assert.Empty(ReminderPolicy.GetDue(
+            [meeting],
+            Now,
+            TimeSpan.FromSeconds(29),
+            new HashSet<string>()));
+    }
+
     [Theory]
     [InlineData(60)]
     [InlineData(59)]
@@ -53,6 +95,19 @@ public sealed class ReminderBehaviorTests
         Assert.Same(
             withoutLink,
             Assert.Single(UpcomingMeetingPolicy.GetUpcoming([withoutLink], Now)));
+    }
+
+    [Fact]
+    public void Upcoming_UsesRequestedCount()
+    {
+        var events = Enumerable.Range(1, 20)
+            .Select(index => Event(index.ToString(), Now.AddMinutes(index)))
+            .Reverse();
+
+        var actual = UpcomingMeetingPolicy.GetUpcoming(events, Now, limit: 3);
+
+        Assert.Equal(3, actual.Count);
+        Assert.Equal(1, actual[0].Start.Minute - Now.Minute);
     }
 
     [Fact]
@@ -129,6 +184,90 @@ public sealed class ReminderBehaviorTests
         Assert.False(UpdateInstallPolicy.IsExpectedInstallPath(
             @"Q:\repo\artifacts\FullScreenOutlookReminders.exe",
             local));
+    }
+
+    [Theory]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, false, true, false, true)]
+    public void UpdateSafetyPolicy_AllowsOnlyIdleAutomaticInstall(
+        bool activeReminder,
+        bool signIn,
+        bool calendarReady,
+        bool imminentReminder,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            UpdateSafetyPolicy.CanAutoInstall(
+                activeReminder,
+                signIn,
+                calendarReady,
+                imminentReminder));
+    }
+
+    [Fact]
+    public void UpdateSafetyPolicy_DefersOnlyCurrentOrNearReminders()
+    {
+        var now = Now;
+
+        Assert.True(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(5),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.True(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(-1),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.False(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(6),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.False(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(-10),
+            now.AddMinutes(-1),
+            now,
+            TimeSpan.FromMinutes(5)));
+    }
+
+    [Fact]
+    public void ReminderActionPolicy_UsesValidatedLinkOrExactOutlookItem()
+    {
+        var meeting = Event("meeting", Now.AddMinutes(10));
+
+        Assert.Equal(
+            ReminderPrimaryAction.JoinMeeting,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = "https://teams.microsoft.com/meet/test",
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.OpenCalendarItem,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = null,
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.OpenCalendarItem,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = "javascript:alert(1)",
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.None,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = null,
+                OutlookWebLink = "https://example.test/item",
+            }));
     }
 
     private static CalendarEvent Event(string id, DateTimeOffset start) =>

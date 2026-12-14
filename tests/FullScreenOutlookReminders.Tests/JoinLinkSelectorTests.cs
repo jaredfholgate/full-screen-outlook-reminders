@@ -40,6 +40,20 @@ public sealed class JoinLinkSelectorTests
     }
 
     [Theory]
+    [InlineData("http://example.test/room")]
+    [InlineData("https://outlook.office.com@evil.test/room")]
+    public void Select_RejectsUnsafeDirectLocation(string value) =>
+        Assert.Null(JoinLinkSelector.Select(null, null, value, null, null));
+
+    [Fact]
+    public void Select_RejectsArbitraryStructuredJoinValue()
+    {
+        var wrapper = "https://evil.test/?next=https://teams.microsoft.com/l/meetup-join/123";
+
+        Assert.Null(JoinLinkSelector.Select(wrapper, null, null, null, null));
+    }
+
+    [Theory]
     [InlineData("msteams://teams.microsoft.com/l/meeting/details")]
     [InlineData("javascript:alert(1)")]
     [InlineData("not a url")]
