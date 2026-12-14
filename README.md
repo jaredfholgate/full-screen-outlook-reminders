@@ -1,1 +1,66 @@
-# full-screen-outlook-reminders
+# Full-screen Outlook reminders
+
+A native Windows tray and taskbar app that shows a full-screen Outlook meeting reminder one minute before meetings by default. The reminder appears on every connected screen by default; **Settings** can limit it to the primary screen. The lead time is configurable from 0 to 60 minutes and is saved locally.
+
+The reminder shows a live countdown, meeting details, and a **Join meeting** button. **Snooze** is available above one minute remaining and returns at the next whole-minute countdown boundary. Escape or **Dismiss** closes every screen. Cancelled, declined, and all-day events are excluded; **Settings** can also ignore events without a detected meeting link.
+
+The tray context menu lists the next ten eligible events with the closest first. Selecting one opens that reminder; left-clicking the tray icon opens the nearest one, even after dismissal. Repeated refreshes and restarts do not repeat scheduled reminders, while manual previews remain available.
+
+The current interface is dark-only. It does not yet follow the Windows light/dark theme.
+
+## Authentication and privacy
+
+The application deliberately uses the Outlook-on-the-web authentication mechanism from [Scott Hanselman's Open Calendar Companion](https://github.com/shanselman/opencalendarcompanion):
+
+1. A hidden WebView2 loads Outlook on the web and uses Windows single sign-on. If silent sign-in stalls, the sign-in window becomes visible.
+1. Outlook's own bearer token is captured from its service requests and retained in memory only.
+1. The token authenticates requests to Outlook REST `calendarview`, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
+
+Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, and hashed reminder occurrence identifiers used for deduplication, are stored under `%LOCALAPPDATA%\FullScreenOutlookReminders`. Tokens and event details are not written to disk or logged.
+
+This is an unofficial application and depends on Outlook on the web's current behavior. It can stop working if Microsoft changes that service. Organization policy and Conditional Access still apply. A successful Outlook-on-the-web session in Edge is required.
+
+## Run
+
+Requirements: Windows 10 or 11, Microsoft Edge WebView2 Runtime, and .NET 10 SDK to build from source.
+
+```powershell
+dotnet run --project src\FullScreenOutlookReminders
+```
+
+On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches it with `--background`.
+
+To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup registration:
+
+```powershell
+dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
+```
+
+`--demo-auto-dismiss=3` is available for automated smoke checks. The demo never contacts Outlook and does not change Windows startup settings.
+
+## Build and install
+
+```powershell
+dotnet restore FullScreenOutlookReminders.slnx
+dotnet build FullScreenOutlookReminders.slnx -c Release
+dotnet test FullScreenOutlookReminders.slnx -c Release
+dotnet publish src\FullScreenOutlookReminders `
+  -c Release -r win-x64 --self-contained `
+  -o artifacts\win-x64
+```
+
+Copy `artifacts\win-x64\FullScreenOutlookReminders.exe` to a permanent writable folder such as `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run it. The published executable is self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
+
+The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected.
+
+Automatic update checks are off by default and can be enabled in **Settings**. Manual checks are always available. A download is never installed until the user confirms **Install and restart**. Update assets are selected from this repository's latest GitHub release and SHA-256 checked before replacement; the current per-user installation path is required. Releases are not code-signed, so a checksum is integrity checking, not authentication or a code-signing guarantee.
+
+## Continuous integration and releases
+
+The **Build** workflow runs on pull requests and pushes. It restores dependencies, runs the full test suite, and only after tests pass publishes the self-contained `win-x64` executable and required notices as a downloadable workflow artifact.
+
+Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds `FullScreenOutlookReminders.exe`, `FullScreenOutlookReminders-win-x64.zip`, `FullScreenOutlookReminders-win-x64.sha256`, and `THIRD-PARTY-NOTICES.txt` to that existing release. The workflow does not create tags or releases. The executable includes .NET; Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
+
+## Attribution
+
+`Services\OwaTokenProvider.cs` is adapted from `src\Companion.Core\OwaTokenProvider.cs` in [shanselman/opencalendarcompanion](https://github.com/shanselman/opencalendarcompanion). The Outlook REST flow and join-link behavior follow `src\OpenCalendarCompanion\OutlookRestSource.cs`. The upstream project is MIT licensed; its required copyright and license notice is included in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

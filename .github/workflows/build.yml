@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and package Windows app
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore FullScreenOutlookReminders.slnx
+
+      - name: Test
+        run: dotnet test FullScreenOutlookReminders.slnx -c Release --no-restore --verbosity normal
+
+      - name: Publish self-contained app
+        run: >-
+          dotnet publish src\FullScreenOutlookReminders\FullScreenOutlookReminders.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -o artifacts\win-x64
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FullScreenOutlookReminders-win-x64
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            artifacts\win-x64\FullScreenOutlookReminders.exe
+            artifacts\win-x64\README.md
+            artifacts\win-x64\THIRD-PARTY-NOTICES.txt
