@@ -14,7 +14,6 @@ public sealed class TrayController : IDisposable
     private readonly Action refresh;
     private readonly Action signIn;
     private readonly Action demo;
-    private readonly Action checkUpdates;
     private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming;
     private readonly Action<CalendarEvent> preview;
     private readonly Func<string?> pauseStatus;
@@ -27,7 +26,6 @@ public sealed class TrayController : IDisposable
         Action refresh,
         Action signIn,
         Action demo,
-        Action checkUpdates,
         Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming,
         Action<CalendarEvent> preview,
         Func<string?> pauseStatus,
@@ -39,7 +37,6 @@ public sealed class TrayController : IDisposable
         this.refresh = refresh;
         this.signIn = signIn;
         this.demo = demo;
-        this.checkUpdates = checkUpdates;
         this.upcoming = upcoming;
         this.preview = preview;
         this.pauseStatus = pauseStatus;
@@ -109,7 +106,6 @@ public sealed class TrayController : IDisposable
         menu.Items.Add("Open settings", null, (_, _) => showSettings());
         menu.Items.Add("Refresh calendar", null, (_, _) => refresh());
         menu.Items.Add("Sign in or retry", null, (_, _) => signIn());
-        menu.Items.Add("Check for updates", null, (_, _) => checkUpdates());
         menu.Items.Add("Show demo reminder", null, (_, _) => demo());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());

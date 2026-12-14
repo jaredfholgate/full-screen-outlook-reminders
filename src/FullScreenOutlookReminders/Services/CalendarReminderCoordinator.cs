@@ -44,21 +44,29 @@ public sealed class CalendarReminderCoordinator : IDisposable
         evaluationTimer.Tick += async (_, _) => await EvaluateAsync();
         SystemEvents.PowerModeChanged += PowerModeChanged;
         SystemEvents.SessionSwitch += SessionSwitch;
+        tokens.IdentityInvalidated += ClearAccount;
     }
 
     public AppSettings Settings { get; private set; } = new();
     public bool HasCalendarData { get; private set; }
     public IReadOnlyList<OutlookCalendarInfo> AvailableCalendars { get; private set; } = [];
+    public OutlookAccountInfo? Account { get; private set; }
+    public string AccountStatus { get; private set; } = "Connecting to Outlook...";
     public string Status { get; private set; } = "Starting...";
     public event Action<CalendarEvent>? ReminderReady;
     public event Action<string>? StatusChanged;
     public event Action<IReadOnlyList<OutlookCalendarInfo>>? CalendarsChanged;
+    public event Action? AccountChanged;
     public event Action? PauseStateChanged;
     public bool IsPaused => PausePolicy.IsPaused(Settings, DateTimeOffset.UtcNow);
+    public bool IsSignInWindowVisible => tokens.IsSignInWindowVisible;
     public string? PauseStatus => PausePolicy.Status(Settings, DateTimeOffset.UtcNow);
 
     internal void SetPreviewSettings(AppSettings settings) =>
         Settings = AppSettings.Normalize(settings);
+
+    internal void SetPreviewAccount(OutlookAccountInfo account) =>
+        SetAccount(account);
 
     public async Task InitializeAsync()
     {
@@ -78,6 +86,18 @@ public sealed class CalendarReminderCoordinator : IDisposable
             ReportStatus("Connecting to Outlook...");
             var now = DateTimeOffset.UtcNow;
             string? catalogWarning = null;
+            try
+            {
+                SetAccount(await calendar.GetAccountAsync(cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                SetAccount(null, "Signed-in account details are unavailable.");
+            }
             try
             {
                 AvailableCalendars = await calendar.GetCalendarsAsync(cancellationToken);
@@ -136,6 +156,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
     {
         try
         {
+            SetAccount(null, "Waiting for Outlook sign-in...");
             await tokens.ShowForSignInAsync();
             await RefreshAsync();
         }
@@ -149,6 +170,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
     {
         try
         {
+            SetAccount(null, "Waiting for account selection...");
             await tokens.SwitchAccountAsync();
             await RefreshAsync();
         }
@@ -195,6 +217,33 @@ public sealed class CalendarReminderCoordinator : IDisposable
             DateTimeOffset.UtcNow,
             Settings.IgnoreEventsWithoutMeetingLink,
             Settings.IncludedResponseStatuses);
+
+    public bool HasImminentReminder(TimeSpan buffer, DateTimeOffset now)
+    {
+        var marked = markerStore.Current(now);
+        var lead = TimeSpan.FromSeconds(AppSettings.EffectiveLeadSeconds(Settings));
+        var eligible = events.Where(calendarEvent =>
+            MeetingEligibility.IsEligible(
+                calendarEvent,
+                Settings.IncludedResponseStatuses,
+                Settings.IgnoreEventsWithoutMeetingLink));
+        if (eligible.Any(calendarEvent =>
+                !marked.Contains(ReminderPolicy.EventKey(calendarEvent)) &&
+                UpdateSafetyPolicy.IsReminderImminent(
+                    calendarEvent.Start - lead,
+                    calendarEvent.End,
+                    now,
+                    buffer)))
+        {
+            return true;
+        }
+        return snoozed.Values.Any(value =>
+            UpdateSafetyPolicy.IsReminderImminent(
+                value.WakeAt,
+                value.Event.End,
+                now,
+                buffer));
+    }
 
     public DateTimeOffset? Snooze(CalendarEvent calendarEvent)
     {
@@ -307,6 +356,19 @@ public sealed class CalendarReminderCoordinator : IDisposable
         dispatcher.InvokeAsync(() => StatusChanged?.Invoke(message));
     }
 
+    private void ClearAccount() =>
+        SetAccount(null, "Waiting for Outlook sign-in...");
+
+    private void SetAccount(OutlookAccountInfo? account, string? status = null)
+    {
+        Account = account;
+        AccountStatus = status ?? (
+            account is null
+                ? "Signed-in account details are unavailable."
+                : "Signed in");
+        dispatcher.InvokeAsync(() => AccountChanged?.Invoke());
+    }
+
     private async void PowerModeChanged(object sender, PowerModeChangedEventArgs args)
     {
         if (args.Mode == PowerModes.Resume) await RefreshAsync();
@@ -325,6 +387,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
         evaluationTimer.Stop();
         SystemEvents.PowerModeChanged -= PowerModeChanged;
         SystemEvents.SessionSwitch -= SessionSwitch;
+        tokens.IdentityInvalidated -= ClearAccount;
         refreshLock.Dispose();
         tokens.Dispose();
     }

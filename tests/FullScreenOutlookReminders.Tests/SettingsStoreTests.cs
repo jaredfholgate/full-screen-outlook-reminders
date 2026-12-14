@@ -14,6 +14,7 @@ public sealed class SettingsStoreTests
             LeadMinutes = 7,
             StartWithWindows = false,
             AutomaticUpdateChecks = true,
+            AutomaticUpgrades = true,
             ShowOnAllScreens = false,
             IgnoreEventsWithoutMeetingLink = true,
             CalendarLookAheadHours = 72,
@@ -65,6 +66,7 @@ public sealed class SettingsStoreTests
             var actual = await new SettingsStore(path).LoadAsync();
 
             Assert.False(actual.AutomaticUpdateChecks);
+            Assert.False(actual.AutomaticUpgrades);
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
         }
@@ -85,6 +87,19 @@ public sealed class SettingsStoreTests
         Assert.True(AppSettings.LeadTimeChanged(
             current,
             current with { LeadMinutes = 6 }));
+    }
+
+    [Fact]
+    public void Normalize_AutomaticUpgradesRequireAutomaticChecks()
+    {
+        var settings = AppSettings.Normalize(new AppSettings
+        {
+            AutomaticUpdateChecks = false,
+            AutomaticUpgrades = true,
+        });
+
+        Assert.True(settings.AutomaticUpdateChecks);
+        Assert.True(settings.AutomaticUpgrades);
     }
 
     [Fact]

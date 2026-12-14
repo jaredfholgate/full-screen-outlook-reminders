@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +15,10 @@ public sealed record AvailableUpdate(
     Uri Notice,
     Uri Checksums);
 
+public sealed record UpdateCheckResult(
+    Version? LatestVersion,
+    AvailableUpdate? Available);
+
 public sealed record StagedUpdate(
     Version Version,
     string ExecutablePath,
@@ -29,23 +34,33 @@ public sealed partial class GitHubUpdateClient
     public const string ChecksumAsset = "FullScreenOutlookReminders-win-x64.sha256";
 
     private const string RepositoryPath = "/jaredfholgate/full-screen-outlook-reminders";
+    private static readonly Uri Repository =
+        new("https://api.github.com/repos/jaredfholgate/full-screen-outlook-reminders");
     private static readonly Uri LatestRelease =
         new("https://api.github.com/repos/jaredfholgate/full-screen-outlook-reminders/releases/latest");
     private readonly HttpClient http;
 
     public GitHubUpdateClient(HttpClient http) => this.http = http;
 
-    public async Task<AvailableUpdate?> CheckAsync(
+    public async Task<UpdateCheckResult> CheckAsync(
         Version currentVersion,
         CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("FullScreenOutlookReminders", "1"));
+        using var request = NewRequest(LatestRelease);
         using var response = await http.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            await VerifyRepositoryAsync(cancellationToken);
+            return new UpdateCheckResult(null, null);
+        }
+        EnsureSuccess(response, "GitHub's latest-release check");
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return Parse(json, currentVersion);
+        var latestVersion = ParseVersionFromJson(json);
+        return new UpdateCheckResult(
+            latestVersion,
+            Normalize(latestVersion) > Normalize(currentVersion)
+                ? Parse(json, currentVersion)
+                : null);
     }
 
     public async Task<StagedUpdate> StageAsync(
@@ -97,10 +112,8 @@ public sealed partial class GitHubUpdateClient
         var root = document.RootElement;
         var tag = root.GetProperty("tag_name").GetString()
             ?? throw new InvalidDataException("The release has no tag.");
-        var versionText = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
-        if (!Version.TryParse(versionText, out var availableVersion))
-            throw new InvalidDataException($"Release tag '{tag}' is not a supported version.");
-        if (availableVersion <= currentVersion) return null;
+        var availableVersion = ParseVersion(tag);
+        if (Normalize(availableVersion) <= Normalize(currentVersion)) return null;
 
         var releasePage = RequiredHttpsUri(
             root.GetProperty("html_url").GetString(),
@@ -141,6 +154,14 @@ public sealed partial class GitHubUpdateClient
         if (!checksums.ContainsKey(ExecutableAsset) || !checksums.ContainsKey(NoticeAsset))
             throw new InvalidDataException("The release checksum file is missing required assets.");
         return checksums;
+    }
+
+    internal static Version ParseVersionFromJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var tag = document.RootElement.GetProperty("tag_name").GetString()
+            ?? throw new InvalidDataException("The release has no tag.");
+        return ParseVersion(tag);
     }
 
     private async Task DownloadVerifiedAsync(
@@ -196,6 +217,53 @@ public sealed partial class GitHubUpdateClient
         assets.TryGetValue(assetName, out var uri)
             ? uri
             : throw new InvalidDataException($"The release is missing {assetName}.");
+
+    private async Task VerifyRepositoryAsync(CancellationToken cancellationToken)
+    {
+        using var request = NewRequest(Repository);
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            throw new HttpRequestException(
+                "The GitHub update repository is missing or inaccessible.");
+        }
+        EnsureSuccess(response, "GitHub repository lookup");
+    }
+
+    private static HttpRequestMessage NewRequest(Uri uri)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("FullScreenOutlookReminders", "1"));
+        return request;
+    }
+
+    private static Version ParseVersion(string tag)
+    {
+        var versionText = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
+        return Version.TryParse(versionText, out var version)
+            ? version
+            : throw new InvalidDataException($"Release tag '{tag}' is not a supported version.");
+    }
+
+    private static Version Normalize(Version version) =>
+        new(
+            version.Major,
+            Math.Max(0, version.Minor),
+            Math.Max(0, version.Build),
+            Math.Max(0, version.Revision));
+
+    private static void EnsureSuccess(HttpResponseMessage response, string operation)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var reason = string.IsNullOrWhiteSpace(response.ReasonPhrase)
+            ? string.Empty
+            : $" {response.ReasonPhrase}";
+        throw new HttpRequestException(
+            $"{operation} failed ({(int)response.StatusCode}{reason}).",
+            null,
+            response.StatusCode);
+    }
 
     private static Uri RequiredHttpsUri(string? value, string expected)
     {

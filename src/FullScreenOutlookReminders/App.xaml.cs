@@ -11,6 +11,7 @@ namespace FullScreenOutlookReminders;
 public partial class App : System.Windows.Application
 {
     private const string SingleInstanceName = @"Local\FullScreenOutlookReminders";
+    private static readonly TimeSpan AutoUpgradeSafetyBuffer = TimeSpan.FromMinutes(5);
     private Mutex? singleInstance;
     private EventWaitHandle? showSignal;
     private WindowsStartupRegistration? startup;
@@ -23,6 +24,8 @@ public partial class App : System.Windows.Application
         new(StringComparer.Ordinal);
     private readonly HashSet<string> soundPendingKeys = new(StringComparer.Ordinal);
     private ReminderDisplayGroup? activeReminder;
+    private DispatcherTimer? autoUpgradeRetry;
+    private bool autoUpgradeInProgress;
     private bool exiting;
 
     internal bool IsExiting => exiting;
@@ -99,11 +102,6 @@ public partial class App : System.Windows.Application
             () => _ = coordinator.RefreshAsync(),
             () => _ = coordinator.SignInAsync(),
             () => ShowDemo([]),
-            () =>
-            {
-                ShowSettings();
-                _ = updates.CheckAsync();
-            },
             () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
             calendarEvent => PreviewReminder(calendarEvent),
             () => coordinator.PauseStatus,
@@ -123,7 +121,7 @@ public partial class App : System.Windows.Application
         if (!e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase))
             ShowSettings();
         if (coordinator.Settings.AutomaticUpdateChecks)
-            _ = updates.CheckAsync();
+            _ = CheckForUpdatesAsync();
     }
 
     private void ShowSettings()
@@ -215,9 +213,42 @@ public partial class App : System.Windows.Application
         QueueReminder(calendarEvent);
     }
 
-    internal async Task<bool> InstallAvailableUpdateAsync()
+    internal async Task CheckForUpdatesAsync()
+    {
+        if (updates is null) return;
+        await updates.CheckAsync();
+        await TryAutoUpgradeAsync();
+    }
+
+    internal async Task UpdatePreferencesChangedAsync(
+        bool automaticChecksWasEnabled,
+        bool automaticUpgradesWasEnabled)
+    {
+        if (coordinator?.Settings.AutomaticUpgrades != true)
+        {
+            autoUpgradeRetry?.Stop();
+            autoUpgradeRetry = null;
+            return;
+        }
+        if (!automaticChecksWasEnabled ||
+            !automaticUpgradesWasEnabled)
+        {
+            await CheckForUpdatesAsync();
+            return;
+        }
+        await TryAutoUpgradeAsync();
+    }
+
+    internal async Task<bool> InstallAvailableUpdateAsync(bool automatic = false)
     {
         if (updates is null) return false;
+        var deferred = AutoUpgradeDeferralReason();
+        if (automatic && deferred is not null)
+        {
+            updates.ReportDeferred($"Automatic upgrade deferred: {deferred}.");
+            ScheduleAutoUpgradeRetry();
+            return false;
+        }
         if (activeReminder is not null)
         {
             System.Windows.MessageBox.Show(
@@ -227,9 +258,88 @@ public partial class App : System.Windows.Application
                 MessageBoxImage.Information);
             return false;
         }
+        if (coordinator?.IsSignInWindowVisible == true)
+        {
+            System.Windows.MessageBox.Show(
+                "Finish or cancel Outlook sign-in before installing an update.",
+                "Outlook reminders",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return false;
+        }
         if (!await updates.InstallAvailableAsync()) return false;
         ExitApplication();
         return true;
+    }
+
+    private async Task TryAutoUpgradeAsync()
+    {
+        if (autoUpgradeInProgress ||
+            coordinator?.Settings.AutomaticUpgrades != true ||
+            updates?.Available is null)
+        {
+            return;
+        }
+        autoUpgradeRetry?.Stop();
+        var deferred = AutoUpgradeDeferralReason();
+        if (deferred is not null)
+        {
+            updates.ReportDeferred($"Automatic upgrade deferred: {deferred}.");
+            ScheduleAutoUpgradeRetry();
+            return;
+        }
+        autoUpgradeInProgress = true;
+        try
+        {
+            await InstallAvailableUpdateAsync(automatic: true);
+        }
+        finally
+        {
+            autoUpgradeInProgress = false;
+        }
+    }
+
+    private string? AutoUpgradeDeferralReason()
+    {
+        var hasCalendarData = coordinator?.HasCalendarData == true;
+        var signInVisible = coordinator?.IsSignInWindowVisible == true;
+        var imminent = hasCalendarData &&
+            coordinator!.HasImminentReminder(
+                AutoUpgradeSafetyBuffer,
+                DateTimeOffset.UtcNow);
+        if (UpdateSafetyPolicy.CanAutoInstall(
+                activeReminder is not null,
+                signInVisible,
+                hasCalendarData,
+                imminent))
+        {
+            return null;
+        }
+        if (activeReminder is not null) return "a reminder is open";
+        if (signInVisible) return "Outlook sign-in is open";
+        if (!hasCalendarData) return "calendar data is still loading";
+        if (imminent)
+            return "a reminder is due within five minutes";
+        return null;
+    }
+
+    private void ScheduleAutoUpgradeRetry()
+    {
+        if (coordinator?.Settings.AutomaticUpgrades != true) return;
+        autoUpgradeRetry ??= new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMinutes(1),
+        };
+        if (autoUpgradeRetry.Tag is null)
+        {
+            autoUpgradeRetry.Tick += async (_, _) =>
+            {
+                autoUpgradeRetry?.Stop();
+                await TryAutoUpgradeAsync();
+            };
+            autoUpgradeRetry.Tag = true;
+        }
+        autoUpgradeRetry.Start();
     }
 
     private void ShowDemo(IReadOnlyList<string> args)
@@ -255,7 +365,10 @@ public partial class App : System.Windows.Application
             "demo-main",
             "Demo meeting",
             start,
-            start.AddMinutes(30));
+            start.AddMinutes(30),
+            includeMeetingLink: !args.Contains(
+                "--demo-no-link",
+                StringComparer.OrdinalIgnoreCase));
         var overlaps = new[]
         {
             demo,
@@ -326,11 +439,27 @@ public partial class App : System.Windows.Application
             CalendarLookAheadHours = 48,
             UpcomingMeetingCount = 10,
             IncludedResponseStatuses = ["Accepted"],
+            AutomaticUpdateChecks = true,
         });
         coordinator.ReportStatus("Synthetic visual preview.");
+        coordinator.SetPreviewAccount(
+            new OutlookAccountInfo("Alex Morgan", "alex.morgan@example.test"));
         updates = new UpdateCoordinator(dataPath);
+        updates.SetPreviewState(new AvailableUpdate(
+            new Version(1, 2, 3),
+            "v1.2.3",
+            new Uri(
+                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/tag/v1.2.3"),
+            new Uri(
+                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/FullScreenOutlookReminders.exe"),
+            new Uri(
+                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/THIRD-PARTY-NOTICES.txt"),
+            new Uri(
+                "https://github.com/jaredfholgate/full-screen-outlook-reminders/releases/download/v1.2.3/FullScreenOutlookReminders-win-x64.sha256")));
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
         settingsWindow = new MainWindow(coordinator, startup, updates);
+        var previewHeight = ArgumentInt(args, "--settings-height", 0);
+        if (previewHeight > 0) settingsWindow.Height = previewHeight;
         var theme = string.Equals(
             ArgumentValue(args, "--preview-theme"),
             "Light",
@@ -341,6 +470,16 @@ public partial class App : System.Windows.Application
         if (args.Contains("--preview-success", StringComparer.OrdinalIgnoreCase))
             settingsWindow.ShowPreviewValidation(true, "Settings saved.");
         settingsWindow.Show();
+        if (args.Contains("--settings-scroll-bottom", StringComparer.OrdinalIgnoreCase))
+        {
+            settingsWindow.UpdateLayout();
+            settingsWindow.ScrollSettingsToBottom();
+        }
+        else if (args.Contains("--settings-scroll-account", StringComparer.OrdinalIgnoreCase))
+        {
+            settingsWindow.UpdateLayout();
+            settingsWindow.ScrollSettingsToAccount();
+        }
         if (ArgumentValue(args, "--settings-screenshot") is { } screenshotPath)
         {
             var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -384,6 +523,7 @@ public partial class App : System.Windows.Application
         exiting = true;
         tray?.Dispose();
         updates?.Dispose();
+        autoUpgradeRetry?.Stop();
         coordinator?.Dispose();
         activeReminder?.Dispose();
         showSignal?.Dispose();
@@ -424,7 +564,8 @@ public partial class App : System.Windows.Application
         string id,
         string subject,
         DateTimeOffset start,
-        DateTimeOffset end) =>
+        DateTimeOffset end,
+        bool includeMeetingLink = true) =>
         new(
             id,
             subject,
@@ -435,7 +576,7 @@ public partial class App : System.Windows.Application
             "Accepted",
             "Microsoft Teams",
             "Outlook reminder demo",
-            "https://teams.microsoft.com/",
+            includeMeetingLink ? "https://teams.microsoft.com/" : null,
             "https://outlook.office.com/calendar");
 
     private static void OpenOutlookLink(CalendarEvent calendarEvent)

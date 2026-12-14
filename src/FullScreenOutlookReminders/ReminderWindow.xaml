@@ -82,12 +82,21 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-            <Button x:Name="JoinButton"
+            <TextBlock x:Name="MeetingLinkStatusText"
+                       MaxWidth="700"
+                       Margin="0,28,0,0"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}"
+                       FontSize="22"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"/>
+            <Button x:Name="PrimaryActionButton"
                     Width="230"
                     Height="64"
                     Margin="0,38,0,0"
                     HorizontalAlignment="Center"
-                    Click="Join_Click"
+                    Click="PrimaryAction_Click"
                     Content="Join meeting"
                     FontSize="24"/>
             <Button x:Name="OpenOutlookButton"

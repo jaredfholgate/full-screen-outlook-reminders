@@ -105,6 +105,31 @@ public sealed class OutlookCalendarClient
         return calendars;
     }
 
+    public async Task<OutlookAccountInfo> GetAccountAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(tokens.Host, UriKind.Absolute, out var apiHost) ||
+            !M365Origins.IsOutlookOrigin(apiHost))
+        {
+            throw new InvalidDataException("Outlook returned an unsupported API origin.");
+        }
+        var result = await GetJsonAsync(
+            new Uri(
+                $"{apiHost.GetLeftPart(UriPartial.Authority)}" +
+                "/api/v2.0/me?$select=DisplayName,EmailAddress"),
+            cancellationToken);
+        var displayName = result.Json["DisplayName"]?.GetValue<string>()?.Trim();
+        var emailAddress = result.Json["EmailAddress"]?.GetValue<string>()?.Trim();
+        if (string.IsNullOrWhiteSpace(displayName) &&
+            string.IsNullOrWhiteSpace(emailAddress))
+        {
+            throw new InvalidDataException("Outlook did not return the signed-in account.");
+        }
+        return new OutlookAccountInfo(
+            string.IsNullOrWhiteSpace(displayName) ? emailAddress! : displayName,
+            emailAddress ?? string.Empty);
+    }
+
     private async Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(
         string startUrl,
         string? calendarId,

@@ -11,6 +11,7 @@ public sealed record AppSettings
     public bool SnoozeTimeInSeconds { get; init; }
     public bool StartWithWindows { get; init; } = true;
     public bool AutomaticUpdateChecks { get; init; }
+    public bool AutomaticUpgrades { get; init; }
     public bool ShowOnAllScreens { get; init; } = true;
     public bool PlayReminderSound { get; init; } = true;
     public string ReminderSound { get; init; } = "Exclamation";
@@ -43,7 +44,10 @@ public sealed record AppSettings
                 3600),
             SnoozeTimeInSeconds = settings?.SnoozeTimeInSeconds ?? false,
             StartWithWindows = settings?.StartWithWindows ?? true,
-            AutomaticUpdateChecks = settings?.AutomaticUpdateChecks ?? false,
+            AutomaticUpdateChecks =
+                settings?.AutomaticUpgrades == true ||
+                settings?.AutomaticUpdateChecks == true,
+            AutomaticUpgrades = settings?.AutomaticUpgrades ?? false,
             ShowOnAllScreens = settings?.ShowOnAllScreens ?? true,
             PlayReminderSound = settings?.PlayReminderSound ?? true,
             ReminderSound = ReminderSoundPolicy.Normalize(settings?.ReminderSound),

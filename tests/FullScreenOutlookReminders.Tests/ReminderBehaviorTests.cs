@@ -186,6 +186,90 @@ public sealed class ReminderBehaviorTests
             local));
     }
 
+    [Theory]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, false, true, false, true)]
+    public void UpdateSafetyPolicy_AllowsOnlyIdleAutomaticInstall(
+        bool activeReminder,
+        bool signIn,
+        bool calendarReady,
+        bool imminentReminder,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            UpdateSafetyPolicy.CanAutoInstall(
+                activeReminder,
+                signIn,
+                calendarReady,
+                imminentReminder));
+    }
+
+    [Fact]
+    public void UpdateSafetyPolicy_DefersOnlyCurrentOrNearReminders()
+    {
+        var now = Now;
+
+        Assert.True(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(5),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.True(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(-1),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.False(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(6),
+            now.AddHours(1),
+            now,
+            TimeSpan.FromMinutes(5)));
+        Assert.False(UpdateSafetyPolicy.IsReminderImminent(
+            now.AddMinutes(-10),
+            now.AddMinutes(-1),
+            now,
+            TimeSpan.FromMinutes(5)));
+    }
+
+    [Fact]
+    public void ReminderActionPolicy_UsesValidatedLinkOrExactOutlookItem()
+    {
+        var meeting = Event("meeting", Now.AddMinutes(10));
+
+        Assert.Equal(
+            ReminderPrimaryAction.JoinMeeting,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = "https://teams.microsoft.com/meet/test",
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.OpenCalendarItem,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = null,
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.OpenCalendarItem,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = "javascript:alert(1)",
+                OutlookWebLink = "https://outlook.office.com/calendar/item/123",
+            }));
+        Assert.Equal(
+            ReminderPrimaryAction.None,
+            ReminderActionPolicy.Select(meeting with
+            {
+                JoinUrl = null,
+                OutlookWebLink = "https://example.test/item",
+            }));
+    }
+
     private static CalendarEvent Event(string id, DateTimeOffset start) =>
         new(
             id,

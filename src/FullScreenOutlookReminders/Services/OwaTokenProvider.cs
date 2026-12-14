@@ -47,6 +47,8 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
     private bool capturedSinceNavigate;
 
     public string Host { get; private set; } = "https://outlook.office.com";
+    public bool IsSignInWindowVisible => signInVisible;
+    public event Action? IdentityInvalidated;
 
     public async Task InitializeAsync()
     {
@@ -140,6 +142,7 @@ public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider
     {
         token = null;
         tokenExpiry.Clear();
+        IdentityInvalidated?.Invoke();
     }
 
     private void LoadOutlook()

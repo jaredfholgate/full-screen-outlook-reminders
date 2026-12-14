@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,15 +30,15 @@ public partial class MainWindow : Window
         this.coordinator = coordinator;
         this.startup = startup;
         this.updates = updates;
+        Loaded += (_, _) => ConstrainToWorkArea();
         LoadSettings();
-        StatusText.Text = coordinator.Status;
-        UpdateStatusText.Text = updates.ReadPreviousFailure() ?? updates.Status;
         coordinator.StatusChanged += message => StatusText.Text = message;
-        updates.StatusChanged += message => UpdateStatusText.Text = message;
-        updates.AvailableChanged += available =>
-            InstallUpdateButton.Visibility =
-                available is null ? Visibility.Collapsed : Visibility.Visible;
+        coordinator.AccountChanged += RenderAccount;
+        updates.StateChanged += RenderUpdateState;
         coordinator.CalendarsChanged += BuildCalendarChoices;
+        StatusText.Text = coordinator.Status;
+        RenderAccount();
+        RenderUpdateState();
         BuildCalendarChoices(coordinator.AvailableCalendars);
     }
 
@@ -68,6 +69,7 @@ public partial class MainWindow : Window
         IgnoreWithoutLinkCheckBox.IsChecked =
             coordinator.Settings.IgnoreEventsWithoutMeetingLink;
         AutomaticUpdateCheckBox.IsChecked = coordinator.Settings.AutomaticUpdateChecks;
+        AutomaticUpgradeCheckBox.IsChecked = coordinator.Settings.AutomaticUpgrades;
         PrivacyModeCheckBox.IsChecked = coordinator.Settings.PrivacyMode;
         PlayReminderSoundCheckBox.IsChecked = coordinator.Settings.PlayReminderSound;
         ReminderSoundComboBox.SelectedIndex = Array.IndexOf(
@@ -109,9 +111,24 @@ public partial class MainWindow : Window
         encoder.Save(stream);
     }
 
+    internal void ScrollSettingsToBottom() =>
+        SettingsScroller.ScrollToBottom();
+
+    internal void ScrollSettingsToAccount()
+    {
+        var offset = AccountSection
+            .TransformToAncestor(SettingsScroller)
+            .Transform(new System.Windows.Point(0, 0))
+            .Y;
+        SettingsScroller.ScrollToVerticalOffset(
+            SettingsScroller.VerticalOffset + Math.Max(0, offset - 12));
+    }
+
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
         ValidationBorder.Visibility = Visibility.Collapsed;
+        var automaticChecksWasEnabled = coordinator.Settings.AutomaticUpdateChecks;
+        var automaticUpgradesWasEnabled = coordinator.Settings.AutomaticUpgrades;
         var inSeconds = LeadUnitComboBox.SelectedIndex == 1;
         if (!SettingsInput.TryReadDurationSeconds(
                 LeadTimeTextBox.Text,
@@ -186,6 +203,7 @@ public partial class MainWindow : Window
                 IgnoreEventsWithoutMeetingLink =
                     IgnoreWithoutLinkCheckBox.IsChecked == true,
                 AutomaticUpdateChecks = AutomaticUpdateCheckBox.IsChecked == true,
+                AutomaticUpgrades = AutomaticUpgradeCheckBox.IsChecked == true,
                 PlayReminderSound = PlayReminderSoundCheckBox.IsChecked == true,
                 ReminderSound = ReminderSoundPolicy.Choices[
                     Math.Max(0, ReminderSoundComboBox.SelectedIndex)],
@@ -204,6 +222,9 @@ public partial class MainWindow : Window
             startup.SetEnabled(settings.StartWithWindows);
             ((App)System.Windows.Application.Current).ApplyTheme(settings.Theme);
             ShowValidation(true, "Settings saved.");
+            await ((App)System.Windows.Application.Current).UpdatePreferencesChangedAsync(
+                automaticChecksWasEnabled,
+                automaticUpgradesWasEnabled);
         }
         catch (Exception ex)
         {
@@ -372,6 +393,23 @@ public partial class MainWindow : Window
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
         await updates.CheckAsync();
 
+    private void AutomaticUpdateCheckBox_Changed(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (AutomaticUpgradeCheckBox?.IsChecked == true)
+            AutomaticUpdateCheckBox.IsChecked = true;
+    }
+
+    private void AutomaticUpgradeCheckBox_Changed(
+        object sender,
+        RoutedEventArgs e)
+    {
+        var enabled = AutomaticUpgradeCheckBox.IsChecked == true;
+        if (enabled) AutomaticUpdateCheckBox.IsChecked = true;
+        AutomaticUpdateCheckBox.IsEnabled = !enabled;
+    }
+
     private void PlayReminderSoundCheckBox_Changed(
         object sender,
         RoutedEventArgs e) =>
@@ -402,12 +440,33 @@ public partial class MainWindow : Window
         if (updates.Available is null) return;
         var answer = System.Windows.MessageBox.Show(
             this,
-            $"Install version {updates.Available.Version} and restart now?",
+            $"Upgrade to version {updates.Available.Version} and restart now?",
             "Update available",
             MessageBoxButton.YesNo,
             MessageBoxImage.Information);
         if (answer != MessageBoxResult.Yes) return;
         await ((App)System.Windows.Application.Current).InstallAvailableUpdateAsync();
+    }
+
+    private void Repository_RequestNavigate(
+        object sender,
+        System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        try
+        {
+            var process = Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri)
+            {
+                UseShellExecute = true,
+            });
+            if (process is null)
+                throw new InvalidOperationException("The browser could not be opened.");
+            e.Handled = true;
+        }
+        catch (Exception ex)
+        {
+            ShowValidation(false, $"The repository could not be opened: {ex.Message}");
+            e.Handled = true;
+        }
     }
 
     private void Demo_Click(object sender, RoutedEventArgs e) =>
@@ -422,5 +481,56 @@ public partial class MainWindow : Window
             return;
         }
         base.OnClosing(e);
+    }
+
+    private void RenderAccount()
+    {
+        AccountNameText.Text = coordinator.Account?.DisplayName ?? coordinator.AccountStatus;
+        var email = coordinator.Account?.EmailAddress;
+        AccountEmailText.Text = email ?? string.Empty;
+        AccountEmailText.Visibility = string.IsNullOrWhiteSpace(email)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void RenderUpdateState()
+    {
+        var installed = updates.CurrentVersion;
+        InstalledVersionText.Text = UpdateCoordinator.DisplayVersion(installed);
+        AvailableVersionText.Text = updates.IsChecking
+            ? "Checking..."
+            : !updates.HasChecked
+                ? "Not checked"
+                : updates.LatestVersion is null
+                    ? "No published release"
+                    : updates.Available is null
+                        ? $"{UpdateCoordinator.DisplayVersion(updates.LatestVersion)} (no upgrade)"
+                        : $"{UpdateCoordinator.DisplayVersion(updates.LatestVersion)} (upgrade available)";
+        UpdateStatusText.Text = updates.ReadPreviousFailure() ?? updates.Status;
+        CheckUpdatesButton.IsEnabled = !updates.IsBusy;
+        CheckUpdatesButton.Content = updates.IsChecking
+            ? "Checking..."
+            : "Check for updates";
+        InstallUpdateButton.IsEnabled = updates.Available is not null && !updates.IsBusy;
+        InstallUpdateButton.Visibility = updates.Available is null
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        if (updates.Available is { } available)
+        {
+            InstallUpdateButton.Content =
+                $"Upgrade to {UpdateCoordinator.DisplayVersion(available.Version)}";
+        }
+    }
+
+    private void ConstrainToWorkArea()
+    {
+        var maxWidth = Math.Max(1, SystemParameters.WorkArea.Width - 24);
+        var maxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 24);
+        MaxWidth = maxWidth;
+        MaxHeight = maxHeight;
+        MinWidth = Math.Min(MinWidth, maxWidth);
+        MinHeight = Math.Min(MinHeight, maxHeight);
+        Width = Math.Min(Width, maxWidth);
+        Height = Math.Min(Height, maxHeight);
     }
 }

@@ -80,12 +80,28 @@ public partial class ReminderWindow : Window
                 showDetails ? selected.Organizer : null,
                 showDetails ? selected.CalendarName : null,
             }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        JoinButton.Visibility =
-            JoinLinkSelector.IsWebUrl(selected.JoinUrl)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+        var primaryAction = ReminderActionPolicy.Select(selected);
+        PrimaryActionButton.Visibility = primaryAction == ReminderPrimaryAction.None
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        PrimaryActionButton.Content = primaryAction switch
+        {
+            ReminderPrimaryAction.OpenCalendarItem => "Open calendar item",
+            _ => "Join meeting",
+        };
+        MeetingLinkStatusText.Text = primaryAction switch
+        {
+            ReminderPrimaryAction.JoinMeeting => string.Empty,
+            ReminderPrimaryAction.OpenCalendarItem => "This event has no meeting link.",
+            _ => "This event has no meeting link or available calendar item.",
+        };
+        MeetingLinkStatusText.Visibility =
+            primaryAction == ReminderPrimaryAction.JoinMeeting
+                ? Visibility.Collapsed
+                : Visibility.Visible;
         OpenOutlookButton.Visibility = M365Origins.IsOutlookWebLink(
-            selected.OutlookWebLink)
+            selected.OutlookWebLink) &&
+            primaryAction == ReminderPrimaryAction.JoinMeeting
             ? Visibility.Visible
             : Visibility.Collapsed;
         var peers = group
@@ -131,10 +147,17 @@ public partial class ReminderWindow : Window
                 : Visibility.Visible;
     }
 
-    private void Join_Click(object sender, RoutedEventArgs e)
+    private void PrimaryAction_Click(object sender, RoutedEventArgs e)
     {
-        if (JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl))
-            JoinRequested?.Invoke(calendarEvent);
+        switch (ReminderActionPolicy.Select(calendarEvent))
+        {
+            case ReminderPrimaryAction.JoinMeeting:
+                JoinRequested?.Invoke(calendarEvent);
+                break;
+            case ReminderPrimaryAction.OpenCalendarItem:
+                OpenOutlookRequested?.Invoke(calendarEvent);
+                break;
+        }
     }
 
     private void Snooze_Click(object sender, RoutedEventArgs e)

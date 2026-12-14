@@ -25,3 +25,7 @@ public sealed record OutlookCalendarInfo(
 public sealed record CalendarFetchResult(
     IReadOnlyList<CalendarEvent> Events,
     IReadOnlyList<string> FailedCalendars);
+
+public sealed record OutlookAccountInfo(
+    string DisplayName,
+    string EmailAddress);
