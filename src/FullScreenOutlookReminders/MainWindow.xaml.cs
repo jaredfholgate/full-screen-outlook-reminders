@@ -1,5 +1,10 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.IO;
 using FullScreenOutlookReminders.Core;
 using FullScreenOutlookReminders.Services;
 
@@ -10,6 +15,10 @@ public partial class MainWindow : Window
     private readonly CalendarReminderCoordinator coordinator;
     private readonly WindowsStartupRegistration startup;
     private readonly UpdateCoordinator updates;
+    private bool loadingLeadUnit;
+    private bool leadUnitWasSeconds;
+    private bool loadingSnoozeUnit;
+    private bool snoozeUnitWasSeconds;
 
     public MainWindow(
         CalendarReminderCoordinator coordinator,
@@ -28,30 +37,135 @@ public partial class MainWindow : Window
         updates.AvailableChanged += available =>
             InstallUpdateButton.Visibility =
                 available is null ? Visibility.Collapsed : Visibility.Visible;
+        coordinator.CalendarsChanged += BuildCalendarChoices;
+        BuildCalendarChoices(coordinator.AvailableCalendars);
     }
 
     private void LoadSettings()
     {
-        LeadMinutesTextBox.Text = coordinator.Settings.LeadMinutes.ToString(
-            System.Globalization.CultureInfo.InvariantCulture);
+        var leadSeconds = AppSettings.EffectiveLeadSeconds(coordinator.Settings);
+        loadingLeadUnit = true;
+        leadUnitWasSeconds = coordinator.Settings.LeadTimeInSeconds;
+        LeadUnitComboBox.SelectedIndex = leadUnitWasSeconds ? 1 : 0;
+        LeadTimeTextBox.Text = leadUnitWasSeconds
+            ? leadSeconds.ToString(CultureInfo.InvariantCulture)
+            : (leadSeconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
+        loadingLeadUnit = false;
+        var snoozeSeconds = AppSettings.EffectiveSnoozeSeconds(coordinator.Settings);
+        loadingSnoozeUnit = true;
+        snoozeUnitWasSeconds = coordinator.Settings.SnoozeTimeInSeconds;
+        SnoozeUnitComboBox.SelectedIndex = snoozeUnitWasSeconds ? 1 : 0;
+        SnoozeTimeTextBox.Text = snoozeUnitWasSeconds
+            ? snoozeSeconds.ToString(CultureInfo.InvariantCulture)
+            : (snoozeSeconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
+        loadingSnoozeUnit = false;
+        LookAheadHoursTextBox.Text = coordinator.Settings.CalendarLookAheadHours.ToString(
+            CultureInfo.InvariantCulture);
+        UpcomingCountTextBox.Text = coordinator.Settings.UpcomingMeetingCount.ToString(
+            CultureInfo.InvariantCulture);
         StartWithWindowsCheckBox.IsChecked = coordinator.Settings.StartWithWindows;
         AllScreensCheckBox.IsChecked = coordinator.Settings.ShowOnAllScreens;
         IgnoreWithoutLinkCheckBox.IsChecked =
             coordinator.Settings.IgnoreEventsWithoutMeetingLink;
         AutomaticUpdateCheckBox.IsChecked = coordinator.Settings.AutomaticUpdateChecks;
+        PrivacyModeCheckBox.IsChecked = coordinator.Settings.PrivacyMode;
+        PlayReminderSoundCheckBox.IsChecked = coordinator.Settings.PlayReminderSound;
+        ReminderSoundComboBox.SelectedIndex = Array.IndexOf(
+            ReminderSoundPolicy.Choices,
+            ReminderSoundPolicy.Normalize(coordinator.Settings.ReminderSound));
+        UpdateSoundControls();
+        ThemeComboBox.SelectedIndex =
+            ThemePolicy.Normalize(coordinator.Settings.Theme) switch
+            {
+                ThemePolicy.Light => 1,
+                ThemePolicy.Dark => 2,
+                _ => 0,
+            };
+        var responseStatuses = ResponseStatusPolicy.Normalize(
+            coordinator.Settings.IncludedResponseStatuses);
+        AcceptedResponseCheckBox.IsChecked = responseStatuses.Contains("Accepted");
+        TentativeResponseCheckBox.IsChecked = responseStatuses.Contains("Tentative");
+        NotRespondedResponseCheckBox.IsChecked = responseStatuses.Contains("NotResponded");
+        DeclinedResponseCheckBox.IsChecked = responseStatuses.Contains("Declined");
+        OtherResponseCheckBox.IsChecked = responseStatuses.Contains("Other");
+    }
+
+    internal void ShowPreviewValidation(bool success, string text) =>
+        ShowValidation(success, text);
+
+    internal void CaptureToPng(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bitmap = new RenderTargetBitmap(
+            Math.Max(1, (int)Math.Ceiling(ActualWidth)),
+            Math.Max(1, (int)Math.Ceiling(ActualHeight)),
+            96,
+            96,
+            PixelFormats.Pbgra32);
+        bitmap.Render(this);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
-        ValidationText.Text = string.Empty;
-        if (!int.TryParse(
-                LeadMinutesTextBox.Text,
-                System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.CurrentCulture,
-                out var leadMinutes) ||
-            leadMinutes is < 0 or > 60)
+        ValidationBorder.Visibility = Visibility.Collapsed;
+        var inSeconds = LeadUnitComboBox.SelectedIndex == 1;
+        if (!SettingsInput.TryReadDurationSeconds(
+                LeadTimeTextBox.Text,
+                inSeconds,
+                allowZero: true,
+                CultureInfo.CurrentCulture,
+                out var leadSeconds))
         {
-            ValidationText.Text = "Enter a lead time from 0 to 60 minutes.";
+            ShowValidation(
+                false,
+                inSeconds
+                    ? "Enter a lead time from 0 to 3600 whole seconds."
+                    : "Enter a lead time from 0 to 60 minutes in exact whole seconds.");
+            return;
+        }
+        if (!SettingsInput.TryReadBoundedInteger(
+                LookAheadHoursTextBox.Text,
+                1,
+                168,
+                CultureInfo.CurrentCulture,
+                out var lookAheadHours))
+        {
+            ShowValidation(false, "Enter a look-ahead from 1 to 168 hours.");
+            return;
+        }
+        var snoozeInSeconds = SnoozeUnitComboBox.SelectedIndex == 1;
+        if (!SettingsInput.TryReadDurationSeconds(
+                SnoozeTimeTextBox.Text,
+                snoozeInSeconds,
+                allowZero: false,
+                CultureInfo.CurrentCulture,
+                out var snoozeSeconds))
+        {
+            ShowValidation(
+                false,
+                snoozeInSeconds
+                    ? "Enter a snooze interval from 1 to 3600 whole seconds."
+                    : "Enter a snooze interval from 1/60 to 60 minutes in exact whole seconds.");
+            return;
+        }
+        if (!SettingsInput.TryReadBoundedInteger(
+                UpcomingCountTextBox.Text,
+                1,
+                50,
+                CultureInfo.CurrentCulture,
+                out var upcomingCount))
+        {
+            ShowValidation(false, "Enter an event count from 1 to 50.");
+            return;
+        }
+        var includedResponseStatuses = SelectedResponseStatuses();
+        if (includedResponseStatuses.Length == 0)
+        {
+            ShowValidation(false, "Select at least one meeting response type.");
             return;
         }
 
@@ -59,22 +173,192 @@ public partial class MainWindow : Window
         {
             var settings = new AppSettings
             {
-                LeadMinutes = leadMinutes,
+                LeadMinutes = leadSeconds / 60,
+                LeadSeconds = leadSeconds,
+                LeadTimeInSeconds = inSeconds,
+                SnoozeSeconds = snoozeSeconds,
+                SnoozeTimeInSeconds = snoozeInSeconds,
                 StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
                 ShowOnAllScreens = AllScreensCheckBox.IsChecked == true,
+                PauseUntil = coordinator.Settings.PauseUntil,
+                PauseIndefinitely = coordinator.Settings.PauseIndefinitely,
+                PrivacyMode = PrivacyModeCheckBox.IsChecked == true,
                 IgnoreEventsWithoutMeetingLink =
                     IgnoreWithoutLinkCheckBox.IsChecked == true,
                 AutomaticUpdateChecks = AutomaticUpdateCheckBox.IsChecked == true,
+                PlayReminderSound = PlayReminderSoundCheckBox.IsChecked == true,
+                ReminderSound = ReminderSoundPolicy.Choices[
+                    Math.Max(0, ReminderSoundComboBox.SelectedIndex)],
+                CalendarLookAheadHours = lookAheadHours,
+                UpcomingMeetingCount = upcomingCount,
+                IncludedResponseStatuses = includedResponseStatuses,
+                SelectedCalendarIds = SelectedCalendarIds(),
+                Theme = ThemeComboBox.SelectedIndex switch
+                {
+                    1 => ThemePolicy.Light,
+                    2 => ThemePolicy.Dark,
+                    _ => ThemePolicy.System,
+                },
             };
             await coordinator.UpdateSettingsAsync(settings);
             startup.SetEnabled(settings.StartWithWindows);
-            ValidationText.Text = "Saved.";
+            ((App)System.Windows.Application.Current).ApplyTheme(settings.Theme);
+            ShowValidation(true, "Settings saved.");
         }
         catch (Exception ex)
         {
-            ValidationText.Text = $"Could not save settings: {ex.Message}";
+            ShowValidation(false, $"Could not save settings: {ex.Message}");
         }
     }
+
+    private void LeadUnitComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (loadingLeadUnit) return;
+        var inSeconds = LeadUnitComboBox.SelectedIndex == 1;
+        if (inSeconds == leadUnitWasSeconds) return;
+        if (!SettingsInput.TryReadDurationSeconds(
+                LeadTimeTextBox.Text,
+                leadUnitWasSeconds,
+                allowZero: true,
+                CultureInfo.CurrentCulture,
+                out var leadSeconds))
+        {
+            loadingLeadUnit = true;
+            LeadUnitComboBox.SelectedIndex = leadUnitWasSeconds ? 1 : 0;
+            loadingLeadUnit = false;
+            ShowValidation(false, "Enter a valid lead time before changing units.");
+            return;
+        }
+        LeadTimeTextBox.Text = inSeconds
+            ? leadSeconds.ToString(CultureInfo.InvariantCulture)
+            : (leadSeconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
+        leadUnitWasSeconds = inSeconds;
+        ValidationBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void SnoozeUnitComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (loadingSnoozeUnit) return;
+        var inSeconds = SnoozeUnitComboBox.SelectedIndex == 1;
+        if (inSeconds == snoozeUnitWasSeconds) return;
+        if (!SettingsInput.TryReadDurationSeconds(
+                SnoozeTimeTextBox.Text,
+                snoozeUnitWasSeconds,
+                allowZero: false,
+                CultureInfo.CurrentCulture,
+                out var seconds))
+        {
+            loadingSnoozeUnit = true;
+            SnoozeUnitComboBox.SelectedIndex = snoozeUnitWasSeconds ? 1 : 0;
+            loadingSnoozeUnit = false;
+            ShowValidation(false, "Enter a valid snooze interval before changing units.");
+            return;
+        }
+        SnoozeTimeTextBox.Text = inSeconds
+            ? seconds.ToString(CultureInfo.InvariantCulture)
+            : (seconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
+        snoozeUnitWasSeconds = inSeconds;
+        ValidationBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowValidation(bool success, string text)
+    {
+        ValidationBorder.Background = (System.Windows.Media.Brush)FindResource(
+            success ? "SuccessBackgroundBrush" : "ErrorBackgroundBrush");
+        ValidationBorder.BorderBrush = (System.Windows.Media.Brush)FindResource(
+            success ? "SuccessBorderBrush" : "ErrorBorderBrush");
+        ValidationText.Foreground = (System.Windows.Media.Brush)FindResource(
+            success ? "SuccessForegroundBrush" : "ErrorForegroundBrush");
+        ValidationText.Text = text;
+        ValidationBorder.Visibility = Visibility.Visible;
+    }
+
+    private string[] SelectedResponseStatuses()
+    {
+        var statuses = new List<string>();
+        if (AcceptedResponseCheckBox.IsChecked == true) statuses.Add("Accepted");
+        if (TentativeResponseCheckBox.IsChecked == true) statuses.Add("Tentative");
+        if (NotRespondedResponseCheckBox.IsChecked == true) statuses.Add("NotResponded");
+        if (DeclinedResponseCheckBox.IsChecked == true) statuses.Add("Declined");
+        if (OtherResponseCheckBox.IsChecked == true) statuses.Add("Other");
+        return [.. statuses];
+    }
+
+    private void BuildCalendarChoices(IReadOnlyList<OutlookCalendarInfo> calendars)
+    {
+        var currentCheckboxes = CalendarChoices.Children
+            .OfType<System.Windows.Controls.CheckBox>()
+            .ToArray();
+        var currentSelection = currentCheckboxes
+            .Where(checkBox => checkBox.IsChecked == true && checkBox.Tag is string)
+            .Select(checkBox => (string)checkBox.Tag!)
+            .ToHashSet(StringComparer.Ordinal);
+        if (currentCheckboxes.Length == 0)
+        {
+            currentSelection = (coordinator.Settings.SelectedCalendarIds ?? [])
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        CalendarChoices.Children.Clear();
+        if (calendars.Count == 0)
+        {
+            CalendarChoices.Children.Add(new TextBlock
+            {
+                Text = "Calendar choices are not loaded yet. Sign in or refresh to retry.",
+                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        else
+        {
+            var primary = calendars.FirstOrDefault(calendar => calendar.IsDefault);
+            CalendarChoices.Children.Add(new TextBlock
+            {
+                Text = primary is null
+                    ? "Primary calendar (always included)"
+                    : $"{primary.Name} (primary, always included)",
+                Foreground = (System.Windows.Media.Brush)FindResource("ForegroundBrush"),
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+            foreach (var calendar in calendars.Where(calendar => !calendar.IsDefault))
+            {
+                CalendarChoices.Children.Add(new System.Windows.Controls.CheckBox
+                {
+                    Content = string.IsNullOrWhiteSpace(calendar.Owner)
+                        ? calendar.Name
+                        : $"{calendar.Name} ({calendar.Owner})",
+                    Tag = calendar.Id,
+                    IsChecked = currentSelection.Contains(calendar.Id),
+                    Foreground = (System.Windows.Media.Brush)FindResource("ForegroundBrush"),
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
+            }
+        }
+        var listedIds = calendars.Select(calendar => calendar.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var missing in currentSelection.Where(id => !listedIds.Contains(id)))
+        {
+            CalendarChoices.Children.Add(new System.Windows.Controls.CheckBox
+            {
+                Content = $"Unavailable calendar ({missing[..Math.Min(12, missing.Length)]}...)",
+                Tag = missing,
+                IsChecked = true,
+                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+                Margin = new Thickness(0, 4, 0, 0),
+                ToolTip = "This saved calendar could not be listed. Uncheck it to stop trying to sync it.",
+            });
+        }
+    }
+
+    private string[] SelectedCalendarIds() =>
+        CalendarChoices.Children
+            .OfType<System.Windows.Controls.CheckBox>()
+            .Where(checkBox => checkBox.IsChecked == true && checkBox.Tag is string)
+            .Select(checkBox => (string)checkBox.Tag!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) =>
         await coordinator.RefreshAsync();
@@ -87,6 +371,31 @@ public partial class MainWindow : Window
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
         await updates.CheckAsync();
+
+    private void PlayReminderSoundCheckBox_Changed(
+        object sender,
+        RoutedEventArgs e) =>
+        UpdateSoundControls();
+
+    private void PreviewSound_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            SystemSoundPlayer.Play(
+                ReminderSoundPolicy.Choices[Math.Max(0, ReminderSoundComboBox.SelectedIndex)]);
+        }
+        catch (Exception ex)
+        {
+            ShowValidation(false, $"The selected sound could not be played: {ex.Message}");
+        }
+    }
+
+    private void UpdateSoundControls()
+    {
+        var enabled = PlayReminderSoundCheckBox.IsChecked == true;
+        ReminderSoundComboBox.IsEnabled = enabled;
+        PreviewSoundButton.IsEnabled = enabled;
+    }
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {

@@ -9,34 +9,62 @@ namespace FullScreenOutlookReminders.Services;
 public sealed class ReminderDisplayGroup : IDisposable
 {
     private readonly CalendarEvent calendarEvent;
+    private readonly IReadOnlyList<CalendarEvent> group;
     private readonly bool showOnAllScreens;
+    private readonly int snoozeSeconds;
     private readonly TimeSpan? autoDismiss;
+    private readonly bool privacyMode;
+    private bool isPaused;
     private readonly List<ReminderWindow> windows = [];
     private bool joinStarted;
     private bool dismissed;
     private bool rebuilding;
+    private CalendarEvent selectedEvent;
+    private bool privacyRevealed;
 
     public ReminderDisplayGroup(
         CalendarEvent calendarEvent,
         bool showOnAllScreens,
-        TimeSpan? autoDismiss = null)
+        int snoozeSeconds = 60,
+        TimeSpan? autoDismiss = null,
+        IReadOnlyList<CalendarEvent>? group = null,
+        bool privacyMode = false,
+        bool isPaused = false)
     {
         this.calendarEvent = calendarEvent;
+        this.group = group ?? [calendarEvent];
+        selectedEvent = calendarEvent;
         this.showOnAllScreens = showOnAllScreens;
+        this.snoozeSeconds = snoozeSeconds;
         this.autoDismiss = autoDismiss;
+        this.privacyMode = privacyMode;
+        this.isPaused = isPaused;
         SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
         RebuildWindows();
     }
 
     public event Action? Closed;
-    public event Action? JoinRequested;
+    public event Func<CalendarEvent, bool>? JoinRequested;
+    public event Action<CalendarEvent>? OpenOutlookRequested;
     public event Action<CalendarEvent>? SnoozeRequested;
+    public event Action<TimeSpan?>? PauseRequested;
+    public event Action? ResumeRequested;
 
     public bool IsFor(CalendarEvent candidate) =>
-        ReminderPolicy.EventKey(candidate) == ReminderPolicy.EventKey(calendarEvent);
+        group.Any(meeting =>
+            ReminderPolicy.EventKey(meeting) == ReminderPolicy.EventKey(candidate));
 
     public void Activate() =>
         windows.FirstOrDefault()?.Activate();
+
+    public void SetPaused(bool paused)
+    {
+        isPaused = paused;
+        UpdateWindows();
+    }
+
+    public void CaptureFirstWindow(string path) =>
+        windows.FirstOrDefault()?.CaptureToPng(path);
 
     private void RebuildWindows()
     {
@@ -47,6 +75,11 @@ public sealed class ReminderDisplayGroup : IDisposable
             window.Dismissed -= Dismiss;
             window.Snoozed -= Snooze;
             window.JoinRequested -= Join;
+            window.OpenOutlookRequested -= OpenOutlook;
+            window.MeetingSelected -= SelectMeeting;
+            window.RevealRequested -= Reveal;
+            window.PauseRequested -= Pause;
+            window.ResumeRequested -= Resume;
             window.Closed -= WindowClosed;
             window.Close();
         }
@@ -78,29 +111,86 @@ public sealed class ReminderDisplayGroup : IDisposable
             var window = new ReminderWindow(
                 calendarEvent,
                 new Rectangle(display.Left, display.Top, display.Width, display.Height),
+                snoozeSeconds,
                 autoDismiss);
             window.Dismissed += Dismiss;
             window.Snoozed += Snooze;
             window.JoinRequested += Join;
+            window.OpenOutlookRequested += OpenOutlook;
+            window.MeetingSelected += SelectMeeting;
+            window.RevealRequested += Reveal;
+            window.PauseRequested += Pause;
+            window.ResumeRequested += Resume;
             window.Closed += WindowClosed;
             windows.Add(window);
             window.Show();
+            window.ShowMeeting(
+                selectedEvent,
+                group,
+                privacyMode,
+                privacyRevealed,
+                isPaused);
         }
     }
 
-    private void Join()
+    private void Join(CalendarEvent meeting)
     {
         if (joinStarted) return;
         joinStarted = true;
-        JoinRequested?.Invoke();
+        if (JoinRequested?.Invoke(meeting) == true)
+        {
+            Dismiss();
+            return;
+        }
+        joinStarted = false;
     }
 
-    private void Snooze()
+    private void OpenOutlook(CalendarEvent meeting) =>
+        OpenOutlookRequested?.Invoke(meeting);
+
+    private void Snooze(CalendarEvent meeting)
     {
         if (dismissed) return;
-        SnoozeRequested?.Invoke(calendarEvent);
+        SnoozeRequested?.Invoke(meeting);
         Dismiss();
     }
+
+    private void SelectMeeting(CalendarEvent meeting)
+    {
+        if (!group.Any(candidate =>
+                ReminderPolicy.EventKey(candidate) == ReminderPolicy.EventKey(meeting)))
+        {
+            return;
+        }
+        selectedEvent = meeting;
+        privacyRevealed = false;
+        joinStarted = false;
+        UpdateWindows();
+    }
+
+    private void UpdateWindows()
+    {
+        foreach (var window in windows)
+        {
+            window.ShowMeeting(
+                selectedEvent,
+                group,
+                privacyMode,
+                privacyRevealed,
+                isPaused);
+        }
+    }
+
+    private void Reveal()
+    {
+        privacyRevealed = true;
+        UpdateWindows();
+    }
+
+    private void Pause(TimeSpan? duration) =>
+        PauseRequested?.Invoke(duration);
+
+    private void Resume() => ResumeRequested?.Invoke();
 
     public void Dismiss()
     {

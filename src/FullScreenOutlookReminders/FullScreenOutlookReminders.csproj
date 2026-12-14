@@ -16,6 +16,7 @@
     <None Include="..\..\THIRD-PARTY-NOTICES.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="..\..\assets\AppIconPaused.ico" Link="Assets\AppIconPaused.ico" />
   </ItemGroup>
 
   <PropertyGroup>

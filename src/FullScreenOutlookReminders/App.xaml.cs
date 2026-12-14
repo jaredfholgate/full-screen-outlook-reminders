@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Threading;
 using FullScreenOutlookReminders.Core;
 using FullScreenOutlookReminders.Services;
+using Microsoft.Win32;
 
 namespace FullScreenOutlookReminders;
 
@@ -18,6 +19,9 @@ public partial class App : System.Windows.Application
     private TrayController? tray;
     private MainWindow? settingsWindow;
     private readonly ReminderWindowQueue reminders = new();
+    private readonly Dictionary<string, IReadOnlyList<CalendarEvent>> manualGroups =
+        new(StringComparer.Ordinal);
+    private readonly HashSet<string> soundPendingKeys = new(StringComparer.Ordinal);
     private ReminderDisplayGroup? activeReminder;
     private bool exiting;
 
@@ -29,6 +33,13 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ApplyTheme(ThemePolicy.System);
+
+        if (e.Args.Contains("--settings-preview", StringComparer.OrdinalIgnoreCase))
+        {
+            ShowSettingsPreview(e.Args);
+            return;
+        }
 
         if (e.Args.Contains("--apply-update", StringComparer.OrdinalIgnoreCase))
         {
@@ -64,13 +75,15 @@ public partial class App : System.Windows.Application
             tokens,
             calendar,
             DateTimeOffset.UtcNow);
-        coordinator.ReminderReady += QueueReminder;
+        coordinator.ReminderReady += calendarEvent =>
+            QueueReminder(calendarEvent, isManualPreview: false);
         updates = new UpdateCoordinator(dataPath);
         updates.TryCleanStaging();
 
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
 
         await coordinator.InitializeAsync();
+        ApplyTheme(coordinator.Settings.Theme);
         try
         {
             startup.SetEnabled(coordinator.Settings.StartWithWindows);
@@ -80,6 +93,7 @@ public partial class App : System.Windows.Application
             coordinator.ReportStartupError(ex.Message);
         }
         settingsWindow = new MainWindow(coordinator, startup, updates);
+        SystemEvents.UserPreferenceChanged += ThemePreferenceChanged;
         tray = new TrayController(
             ShowSettings,
             () => _ = coordinator.RefreshAsync(),
@@ -91,8 +105,13 @@ public partial class App : System.Windows.Application
                 _ = updates.CheckAsync();
             },
             () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
-            PreviewReminder,
+            calendarEvent => PreviewReminder(calendarEvent),
+            () => coordinator.PauseStatus,
+            () => _ = coordinator.ResumeAsync(),
+            () => coordinator.Settings.PrivacyMode,
             ExitApplication);
+        coordinator.PauseStateChanged += RefreshPauseState;
+        RefreshPauseState();
 
         ThreadPool.RegisterWaitForSingleObject(
             showSignal,
@@ -115,21 +134,62 @@ public partial class App : System.Windows.Application
         settingsWindow.Activate();
     }
 
-    private void QueueReminder(CalendarEvent calendarEvent)
+    private void QueueReminder(
+        CalendarEvent calendarEvent,
+        bool isManualPreview = true)
     {
+        if (activeReminder?.IsFor(calendarEvent) == true) return;
         if (!reminders.TryEnqueue(calendarEvent)) return;
+        if (ReminderSoundPolicy.ShouldPlay(
+                coordinator?.Settings.PlayReminderSound ?? true,
+                isManualPreview))
+        {
+            soundPendingKeys.Add(ReminderPolicy.EventKey(calendarEvent));
+        }
         ShowNextReminder();
     }
 
     private void ShowNextReminder()
     {
         if (!reminders.TryActivateNext(out var calendarEvent) || calendarEvent is null) return;
+        if (soundPendingKeys.Remove(ReminderPolicy.EventKey(calendarEvent)))
+        {
+            try
+            {
+                SystemSoundPlayer.Play(coordinator?.Settings.ReminderSound);
+            }
+            catch (Exception ex)
+            {
+                coordinator?.ReportStatus($"Reminder sound could not be played: {ex.Message}");
+            }
+        }
         var group = new ReminderDisplayGroup(
             calendarEvent,
-            coordinator?.Settings.ShowOnAllScreens ?? true);
+            coordinator?.Settings.ShowOnAllScreens ?? true,
+            AppSettings.EffectiveSnoozeSeconds(coordinator?.Settings),
+            group: manualGroups.Remove(
+                ReminderPolicy.EventKey(calendarEvent),
+                out var manual)
+                ? manual
+                : coordinator?.GetOverlappingEvents(calendarEvent),
+            privacyMode: coordinator?.Settings.PrivacyMode ?? false,
+            isPaused: coordinator?.IsPaused ?? false);
         activeReminder = group;
-        group.JoinRequested += () => OpenJoinLink(calendarEvent);
+        group.JoinRequested += OpenJoinLink;
+        group.OpenOutlookRequested += OpenOutlookLink;
         group.SnoozeRequested += requested => coordinator?.Snooze(requested);
+        group.PauseRequested += async duration =>
+        {
+            if (coordinator is null) return;
+            await coordinator.PauseAsync(duration);
+            group.Dismiss();
+        };
+        group.ResumeRequested += async () =>
+        {
+            if (coordinator is null) return;
+            await coordinator.ResumeAsync();
+            group.SetPaused(false);
+        };
         group.Closed += () =>
         {
             activeReminder = null;
@@ -139,12 +199,18 @@ public partial class App : System.Windows.Application
         };
     }
 
-    internal void PreviewReminder(CalendarEvent calendarEvent)
+    internal void PreviewReminder(
+        CalendarEvent calendarEvent,
+        IReadOnlyList<CalendarEvent>? group = null)
     {
         if (activeReminder?.IsFor(calendarEvent) == true)
         {
             activeReminder.Activate();
             return;
+        }
+        if (group is not null)
+        {
+            manualGroups[ReminderPolicy.EventKey(calendarEvent)] = group;
         }
         QueueReminder(calendarEvent);
     }
@@ -168,34 +234,125 @@ public partial class App : System.Windows.Application
 
     private void ShowDemo(IReadOnlyList<string> args)
     {
+        if (string.Equals(
+                ArgumentValue(args, "--preview-theme"),
+                "Light",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyTheme(ThemePolicy.Light);
+        }
+        else if (string.Equals(
+                     ArgumentValue(args, "--preview-theme"),
+                     "Dark",
+                     StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyTheme(ThemePolicy.Dark);
+        }
         var seconds = ArgumentInt(args, "--demo-seconds", 60);
         var autoDismiss = ArgumentInt(args, "--demo-auto-dismiss", 0);
-        var demo = new CalendarEvent(
-            "demo",
+        var start = DateTimeOffset.Now.AddSeconds(seconds);
+        var demo = DemoEvent(
+            "demo-main",
             "Demo meeting",
-            DateTimeOffset.Now.AddSeconds(seconds),
-            DateTimeOffset.Now.AddSeconds(seconds + 30 * 60),
-            IsAllDay: false,
-            IsCancelled: false,
-            ResponseStatus: "Accepted",
-            Location: "Microsoft Teams",
-            Organizer: "Outlook reminder demo",
-            JoinUrl: "https://teams.microsoft.com/");
+            start,
+            start.AddMinutes(30));
+        var overlaps = new[]
+        {
+            demo,
+            DemoEvent(
+                "demo-design",
+                "Design review",
+                start.AddMinutes(-5),
+                start.AddMinutes(20)),
+            DemoEvent(
+                "demo-planning",
+                "Planning sync",
+                start.AddMinutes(10),
+                start.AddMinutes(40)),
+            DemoEvent(
+                "demo-customer",
+                "Customer catch-up",
+                start.AddMinutes(20),
+                start.AddMinutes(50)),
+        };
         if (coordinator is not null)
         {
-            PreviewReminder(demo);
+            PreviewReminder(demo, overlaps);
             return;
         }
         var group = new ReminderDisplayGroup(
             demo,
             showOnAllScreens: true,
-            autoDismiss > 0 ? TimeSpan.FromSeconds(autoDismiss) : null);
-        group.JoinRequested += () => OpenJoinLink(demo);
+            autoDismiss: autoDismiss > 0 ? TimeSpan.FromSeconds(autoDismiss) : null,
+            group: overlaps,
+            privacyMode: args.Contains("--demo-privacy", StringComparer.OrdinalIgnoreCase) ||
+                         (coordinator?.Settings.PrivacyMode ?? false),
+            isPaused: args.Contains("--demo-paused", StringComparer.OrdinalIgnoreCase) ||
+                      (coordinator?.IsPaused ?? false));
+        group.JoinRequested += OpenJoinLink;
+        group.OpenOutlookRequested += OpenOutlookLink;
         group.Closed += () =>
         {
             group.Dispose();
             Shutdown();
         };
+        if (ArgumentValue(args, "--demo-screenshot") is { } screenshotPath)
+        {
+            var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            capture.Tick += (_, _) =>
+            {
+                capture.Stop();
+                group.CaptureFirstWindow(Path.GetFullPath(screenshotPath));
+            };
+            capture.Start();
+        }
+    }
+
+    private void ShowSettingsPreview(IReadOnlyList<string> args)
+    {
+        var dataPath = Path.Combine(
+            Environment.CurrentDirectory,
+            "artifacts",
+            "visual-preview");
+        var tokens = new OwaTokenProvider(Path.Combine(dataPath, "WebView2"));
+        coordinator = new CalendarReminderCoordinator(
+            new SettingsStore(Path.Combine(dataPath, "settings.json")),
+            new ReminderMarkerStore(Path.Combine(dataPath, "markers.json")),
+            tokens,
+            new OutlookCalendarClient(tokens),
+            DateTimeOffset.UtcNow);
+        coordinator.SetPreviewSettings(new AppSettings
+        {
+            CalendarLookAheadHours = 48,
+            UpcomingMeetingCount = 10,
+            IncludedResponseStatuses = ["Accepted"],
+        });
+        coordinator.ReportStatus("Synthetic visual preview.");
+        updates = new UpdateCoordinator(dataPath);
+        startup = new WindowsStartupRegistration(Environment.ProcessPath);
+        settingsWindow = new MainWindow(coordinator, startup, updates);
+        var theme = string.Equals(
+            ArgumentValue(args, "--preview-theme"),
+            "Light",
+            StringComparison.OrdinalIgnoreCase)
+            ? ThemePolicy.Light
+            : ThemePolicy.Dark;
+        ApplyTheme(theme);
+        if (args.Contains("--preview-success", StringComparer.OrdinalIgnoreCase))
+            settingsWindow.ShowPreviewValidation(true, "Settings saved.");
+        settingsWindow.Show();
+        if (ArgumentValue(args, "--settings-screenshot") is { } screenshotPath)
+        {
+            var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            capture.Tick += (_, _) =>
+            {
+                capture.Stop();
+                settingsWindow.CaptureToPng(Path.GetFullPath(screenshotPath));
+                exiting = true;
+                Shutdown();
+            };
+            capture.Start();
+        }
     }
 
     private static int ArgumentInt(IReadOnlyList<string> args, string name, int fallback)
@@ -203,6 +360,15 @@ public partial class App : System.Windows.Application
         var exact = args.FirstOrDefault(
             arg => arg.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase));
         return int.TryParse(exact?[(name.Length + 1)..], out var value) ? Math.Max(0, value) : fallback;
+    }
+
+    private static string? ArgumentValue(
+        IReadOnlyList<string> args,
+        string name)
+    {
+        var exact = args.FirstOrDefault(
+            arg => arg.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase));
+        return exact?[(name.Length + 1)..];
     }
 
     private void ExitApplication()
@@ -222,15 +388,84 @@ public partial class App : System.Windows.Application
         activeReminder?.Dispose();
         showSignal?.Dispose();
         singleInstance?.Dispose();
+        SystemEvents.UserPreferenceChanged -= ThemePreferenceChanged;
         base.OnExit(e);
     }
 
-    private static void OpenJoinLink(CalendarEvent calendarEvent)
+    private static bool OpenJoinLink(CalendarEvent calendarEvent)
     {
-        if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) return;
-        Process.Start(new ProcessStartInfo(calendarEvent.JoinUrl!)
+        if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) return false;
+        try
+        {
+            var process = Process.Start(new ProcessStartInfo(calendarEvent.JoinUrl!)
+            {
+                UseShellExecute = true,
+            });
+            if (process is not null) return true;
+            System.Windows.MessageBox.Show(
+                "The meeting link could not be opened.",
+                "Outlook reminders",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                $"The meeting link could not be opened.\n\n{ex.Message}",
+                "Outlook reminders",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private static CalendarEvent DemoEvent(
+        string id,
+        string subject,
+        DateTimeOffset start,
+        DateTimeOffset end) =>
+        new(
+            id,
+            subject,
+            start,
+            end,
+            false,
+            false,
+            "Accepted",
+            "Microsoft Teams",
+            "Outlook reminder demo",
+            "https://teams.microsoft.com/",
+            "https://outlook.office.com/calendar");
+
+    private static void OpenOutlookLink(CalendarEvent calendarEvent)
+    {
+        if (!M365Origins.IsOutlookWebLink(calendarEvent.OutlookWebLink)) return;
+        Process.Start(new ProcessStartInfo(calendarEvent.OutlookWebLink!)
         {
             UseShellExecute = true,
         });
     }
+
+    internal void ApplyTheme(string? theme) =>
+        ThemeManager.Apply(Resources, theme);
+
+    private void ThemePreferenceChanged(object? sender, UserPreferenceChangedEventArgs args)
+    {
+        if (coordinator is not null &&
+            ThemePolicy.Normalize(coordinator.Settings.Theme) == ThemePolicy.System)
+        {
+            Dispatcher.InvokeAsync(() => ApplyTheme(ThemePolicy.System));
+        }
+    }
+
+    private void RefreshPauseState()
+    {
+        var paused = coordinator?.PauseStatus;
+        tray?.UpdatePauseState(paused);
+        if (settingsWindow is not null)
+            settingsWindow.Icon = paused is null ? null : AppIconProvider.PausedWindowIcon;
+        activeReminder?.SetPaused(paused is not null);
+    }
+
 }
