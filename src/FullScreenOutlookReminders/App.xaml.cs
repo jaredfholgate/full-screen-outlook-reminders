@@ -411,12 +411,38 @@ public partial class App : System.Windows.Application
             isPaused: args.Contains("--demo-paused", StringComparer.OrdinalIgnoreCase) ||
                       (coordinator?.IsPaused ?? false));
         group.JoinRequested += OpenJoinLink;
-        group.OpenOutlookRequested += OpenOutlookLink;
+        var probeOpenOutlook = args.Contains(
+            "--demo-open-outlook-probe",
+            StringComparer.OrdinalIgnoreCase);
+        if (probeOpenOutlook)
+        {
+            group.OpenOutlookRequested += _ => true;
+        }
+        else
+        {
+            group.OpenOutlookRequested += OpenOutlookLink;
+        }
+        var probeResult = ArgumentValue(args, "--demo-probe-result");
         group.Closed += () =>
         {
+            if (probeOpenOutlook && probeResult is not null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(probeResult)!);
+                File.WriteAllText(probeResult, "All reminder windows closed after Outlook action.");
+            }
             group.Dispose();
             Shutdown();
         };
+        if (probeOpenOutlook)
+        {
+            var probe = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            probe.Tick += (_, _) =>
+            {
+                probe.Stop();
+                group.RequestOpenOutlook();
+            };
+            probe.Start();
+        }
         if (ArgumentValue(args, "--demo-screenshot") is { } screenshotPath)
         {
             var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -554,30 +580,16 @@ public partial class App : System.Windows.Application
 
     private static bool OpenJoinLink(CalendarEvent calendarEvent)
     {
-        if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) return false;
-        try
+        if (!JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl))
         {
-            var process = Process.Start(new ProcessStartInfo(calendarEvent.JoinUrl!)
-            {
-                UseShellExecute = true,
-            });
-            if (process is not null) return true;
-            System.Windows.MessageBox.Show(
-                "The meeting link could not be opened.",
-                "Into Focus",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            ShowExternalLinkFailure(
+                "The meeting link is not a valid secure web address.");
             return false;
         }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                $"The meeting link could not be opened.\n\n{ex.Message}",
-                "Into Focus",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-            return false;
-        }
+        return ExternalLinkLauncher.TryOpen(
+            calendarEvent.JoinUrl!,
+            "meeting link",
+            ShowExternalLinkFailure);
     }
 
     private static CalendarEvent DemoEvent(
@@ -605,13 +617,40 @@ public partial class App : System.Windows.Application
                     "https://outlook.office.com")
                 : null);
 
-    private static void OpenOutlookLink(CalendarEvent calendarEvent)
+    private static bool OpenOutlookLink(CalendarEvent calendarEvent)
     {
-        if (!M365Origins.IsOutlookWebLink(calendarEvent.OutlookWebLink)) return;
-        Process.Start(new ProcessStartInfo(calendarEvent.OutlookWebLink!)
+        if (!M365Origins.IsOutlookWebLink(calendarEvent.OutlookWebLink))
         {
-            UseShellExecute = true,
-        });
+            ShowExternalLinkFailure(
+                "Outlook did not provide a safe link to this calendar item.");
+            return false;
+        }
+        return ExternalLinkLauncher.TryOpen(
+            calendarEvent.OutlookWebLink!,
+            "Outlook calendar item",
+            ShowExternalLinkFailure);
+    }
+
+    private static void ShowExternalLinkFailure(string message)
+    {
+        var owner = System.Windows.Application.Current.Windows
+            .OfType<Window>()
+            .FirstOrDefault(window => window.IsVisible && window.IsActive);
+        if (owner is null)
+        {
+            System.Windows.MessageBox.Show(
+                message,
+                "Into Focus",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
+        System.Windows.MessageBox.Show(
+            owner,
+            message,
+            "Into Focus",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
     }
 
     internal void ApplyTheme(string? theme) =>

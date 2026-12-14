@@ -16,7 +16,7 @@ public sealed class ReminderDisplayGroup : IDisposable
     private readonly bool privacyMode;
     private bool isPaused;
     private readonly List<ReminderWindow> windows = [];
-    private bool joinStarted;
+    private readonly ReminderActionLifecycle externalAction = new();
     private bool dismissed;
     private bool rebuilding;
     private CalendarEvent selectedEvent;
@@ -45,7 +45,7 @@ public sealed class ReminderDisplayGroup : IDisposable
 
     public event Action? Closed;
     public event Func<CalendarEvent, bool>? JoinRequested;
-    public event Action<CalendarEvent>? OpenOutlookRequested;
+    public event Func<CalendarEvent, bool>? OpenOutlookRequested;
     public event Action<CalendarEvent>? SnoozeRequested;
     public event Action<TimeSpan?>? PauseRequested;
     public event Action? ResumeRequested;
@@ -133,20 +133,18 @@ public sealed class ReminderDisplayGroup : IDisposable
         }
     }
 
-    private void Join(CalendarEvent meeting)
-    {
-        if (joinStarted) return;
-        joinStarted = true;
-        if (JoinRequested?.Invoke(meeting) == true)
-        {
-            Dismiss();
-            return;
-        }
-        joinStarted = false;
-    }
+    private void Join(CalendarEvent meeting) =>
+        externalAction.TryRun(
+            () => JoinRequested?.Invoke(meeting) == true,
+            Dismiss);
 
     private void OpenOutlook(CalendarEvent meeting) =>
-        OpenOutlookRequested?.Invoke(meeting);
+        externalAction.TryRun(
+            () => OpenOutlookRequested?.Invoke(meeting) == true,
+            Dismiss);
+
+    internal void RequestOpenOutlook() =>
+        OpenOutlook(selectedEvent);
 
     private void Snooze(CalendarEvent meeting)
     {
@@ -164,7 +162,7 @@ public sealed class ReminderDisplayGroup : IDisposable
         }
         selectedEvent = meeting;
         privacyRevealed = false;
-        joinStarted = false;
+        externalAction.Reset();
         UpdateWindows();
     }
 

@@ -57,6 +57,33 @@
                     Click="Reveal_Click"
                     Content="Reveal meeting details"
                     Visibility="Collapsed"/>
+            <TextBlock x:Name="MeetingLinkStatusText"
+                       MaxWidth="700"
+                       Margin="0,28,0,0"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}"
+                       FontSize="22"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"/>
+            <Button x:Name="PrimaryActionButton"
+                    MinWidth="260"
+                    MinHeight="64"
+                    Margin="0,38,0,0"
+                    Padding="24,14"
+                    HorizontalAlignment="Center"
+                    Click="PrimaryAction_Click"
+                    Content="Join meeting"
+                    FontSize="24"/>
+            <Button x:Name="OpenOutlookButton"
+                    MinWidth="230"
+                    MinHeight="48"
+                    Margin="0,14,0,0"
+                    Padding="22,10"
+                    HorizontalAlignment="Center"
+                    Click="OpenOutlook_Click"
+                    Content="Open in Outlook"
+                    FontSize="18"/>
             <StackPanel x:Name="OverlappingPanel"
                         MaxWidth="920"
                         Margin="0,28,0,0"
@@ -82,30 +109,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-            <TextBlock x:Name="MeetingLinkStatusText"
-                       MaxWidth="700"
-                       Margin="0,28,0,0"
-                       HorizontalAlignment="Center"
-                       Foreground="{DynamicResource MutedBrush}"
-                       FontSize="22"
-                       TextAlignment="Center"
-                       TextWrapping="Wrap"
-                       Visibility="Collapsed"/>
-            <Button x:Name="PrimaryActionButton"
-                    Width="230"
-                    Height="64"
-                    Margin="0,38,0,0"
-                    HorizontalAlignment="Center"
-                    Click="PrimaryAction_Click"
-                    Content="Join meeting"
-                    FontSize="24"/>
-            <Button x:Name="OpenOutlookButton"
-                    Width="230"
-                    Height="48"
-                    Margin="0,14,0,0"
-                    HorizontalAlignment="Center"
-                    Click="OpenOutlook_Click"
-                    Content="Open in Outlook"/>
         </StackPanel>
 
         <StackPanel Grid.Row="2"

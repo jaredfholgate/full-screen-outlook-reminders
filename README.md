@@ -6,7 +6,7 @@
 
 ![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
 
-With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. **Snooze**, **Pause**, and **Dismiss** remain available, and overlapping meetings can be selected from the reminder.
+With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link dismisses every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze**, **Pause**, and **Dismiss** remain available, and overlapping meetings can be selected from the reminder.
 
 The app is independent and unofficial. Although the author works for Microsoft, this app is not a Microsoft product and is not affiliated with, endorsed by, or supported by Microsoft.
 
