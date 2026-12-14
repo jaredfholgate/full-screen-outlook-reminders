@@ -46,6 +46,30 @@ public static class M365Origins
         uri.UserInfo.Length == 0 &&
         IsOutlookOrigin(uri);
 
+    public static string? CalendarItemUrl(
+        string? webLink,
+        string? eventId,
+        string? apiHost)
+    {
+        if (IsOutlookWebLink(webLink) &&
+            Uri.TryCreate(webLink, UriKind.Absolute, out var webUri))
+        {
+            var linkedId = System.Web.HttpUtility.ParseQueryString(webUri.Query)["itemid"];
+            return string.IsNullOrEmpty(linkedId)
+                ? webLink
+                : CalendarItemUrl(webUri, linkedId);
+        }
+
+        return !string.IsNullOrWhiteSpace(eventId) &&
+               Uri.TryCreate(apiHost, UriKind.Absolute, out var hostUri) &&
+               IsOutlookWebLink(hostUri.GetLeftPart(UriPartial.Authority))
+            ? CalendarItemUrl(hostUri, eventId)
+            : null;
+    }
+
+    private static string CalendarItemUrl(Uri origin, string eventId) =>
+        $"{origin.Scheme}://{origin.Host}/calendar/applink/item/{Uri.EscapeDataString(eventId)}";
+
     private static bool On(Uri uri, string[] hosts) =>
         string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
         hosts.Any(host =>

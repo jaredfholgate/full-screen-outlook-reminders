@@ -598,7 +598,12 @@ public partial class App : System.Windows.Application
             "Microsoft Teams",
             "Outlook reminder demo",
             includeMeetingLink ? "https://teams.microsoft.com/" : null,
-            includeOutlookLink ? "https://outlook.office.com/calendar" : null);
+            includeOutlookLink
+                ? M365Origins.CalendarItemUrl(
+                    null,
+                    id,
+                    "https://outlook.office.com")
+                : null);
 
     private static void OpenOutlookLink(CalendarEvent calendarEvent)
     {
