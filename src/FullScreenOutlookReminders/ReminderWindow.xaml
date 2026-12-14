@@ -1,0 +1,69 @@
+<Window x:Class="FullScreenOutlookReminders.ReminderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Meeting reminder"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        WindowState="Maximized"
+        Topmost="True"
+        Background="#080B12"
+        Foreground="White"
+        ShowInTaskbar="True"
+        KeyDown="Window_KeyDown">
+    <Grid Margin="72">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0"
+                   HorizontalAlignment="Right"
+                   Foreground="#AEB8CC"
+                   Text="Press Esc to dismiss"/>
+
+        <StackPanel Grid.Row="1"
+                    MaxWidth="1000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+            <TextBlock x:Name="StartLabel"
+                       HorizontalAlignment="Center"
+                       FontSize="20"
+                       Foreground="#AEB8CC"/>
+            <TextBlock x:Name="CountdownText"
+                       Margin="0,10,0,28"
+                       HorizontalAlignment="Center"
+                       FontSize="112"
+                       FontWeight="Light"/>
+            <TextBlock x:Name="SubjectText"
+                       HorizontalAlignment="Center"
+                       FontSize="48"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"/>
+            <TextBlock x:Name="DetailsText"
+                       MaxWidth="900"
+                       Margin="0,22,0,0"
+                       HorizontalAlignment="Center"
+                       FontSize="24"
+                       Foreground="#CFD6E6"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"/>
+            <Button x:Name="JoinButton"
+                    Width="230"
+                    Height="64"
+                    Margin="0,38,0,0"
+                    HorizontalAlignment="Center"
+                    Click="Join_Click"
+                    Content="Join meeting"
+                    FontSize="24"/>
+        </StackPanel>
+
+        <Button Grid.Row="2"
+                Width="150"
+                Height="46"
+                HorizontalAlignment="Center"
+                Click="Dismiss_Click"
+                Content="Dismiss"/>
+    </Grid>
+</Window>

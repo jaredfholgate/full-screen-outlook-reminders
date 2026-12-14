@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FullScreenOutlookReminders/FullScreenOutlookReminders.csproj" />
+    <Project Path="src/FullScreenOutlookReminders.Core/FullScreenOutlookReminders.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FullScreenOutlookReminders.Tests/FullScreenOutlookReminders.Tests.csproj" />
+  </Folder>
+</Solution>
