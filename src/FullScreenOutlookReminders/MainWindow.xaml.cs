@@ -16,20 +16,25 @@ public partial class MainWindow : Window
     private readonly CalendarReminderCoordinator coordinator;
     private readonly WindowsStartupRegistration startup;
     private readonly UpdateCoordinator updates;
+    private readonly ReminderSoundPlayer soundPlayer;
     private bool loadingLeadUnit;
     private bool leadUnitWasSeconds;
     private bool loadingSnoozeUnit;
     private bool snoozeUnitWasSeconds;
+    private string? customSoundName;
 
     public MainWindow(
         CalendarReminderCoordinator coordinator,
         WindowsStartupRegistration startup,
-        UpdateCoordinator updates)
+        UpdateCoordinator updates,
+        ReminderSoundPlayer soundPlayer)
     {
         InitializeComponent();
         this.coordinator = coordinator;
         this.startup = startup;
         this.updates = updates;
+        this.soundPlayer = soundPlayer;
+        Icon = AppIconProvider.NormalWindowIcon;
         Loaded += (_, _) => ConstrainToWorkArea();
         LoadSettings();
         coordinator.StatusChanged += message => StatusText.Text = message;
@@ -72,6 +77,8 @@ public partial class MainWindow : Window
         AutomaticUpgradeCheckBox.IsChecked = coordinator.Settings.AutomaticUpgrades;
         PrivacyModeCheckBox.IsChecked = coordinator.Settings.PrivacyMode;
         PlayReminderSoundCheckBox.IsChecked = coordinator.Settings.PlayReminderSound;
+        customSoundName = coordinator.Settings.CustomReminderSoundName ??
+            (soundPlayer.HasCustomFile ? "custom.wav" : null);
         ReminderSoundComboBox.SelectedIndex = Array.IndexOf(
             ReminderSoundPolicy.Choices,
             ReminderSoundPolicy.Normalize(coordinator.Settings.ReminderSound));
@@ -122,6 +129,16 @@ public partial class MainWindow : Window
             .Y;
         SettingsScroller.ScrollToVerticalOffset(
             SettingsScroller.VerticalOffset + Math.Max(0, offset - 12));
+    }
+
+    internal void ScrollSettingsToSound()
+    {
+        var offset = ReminderSoundComboBox
+            .TransformToAncestor(SettingsScroller)
+            .Transform(new System.Windows.Point(0, 0))
+            .Y;
+        SettingsScroller.ScrollToVerticalOffset(
+            SettingsScroller.VerticalOffset + Math.Max(0, offset - 180));
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
@@ -185,6 +202,13 @@ public partial class MainWindow : Window
             ShowValidation(false, "Select at least one meeting response type.");
             return;
         }
+        if (ReminderSoundPolicy.Choices[
+                Math.Max(0, ReminderSoundComboBox.SelectedIndex)] == "Custom" &&
+            !soundPlayer.HasCustomFile)
+        {
+            ShowValidation(false, "Choose a valid custom WAV file before saving.");
+            return;
+        }
 
         try
         {
@@ -207,6 +231,7 @@ public partial class MainWindow : Window
                 PlayReminderSound = PlayReminderSoundCheckBox.IsChecked == true,
                 ReminderSound = ReminderSoundPolicy.Choices[
                     Math.Max(0, ReminderSoundComboBox.SelectedIndex)],
+                CustomReminderSoundName = customSoundName,
                 CalendarLookAheadHours = lookAheadHours,
                 UpcomingMeetingCount = upcomingCount,
                 IncludedResponseStatuses = includedResponseStatuses,
@@ -419,7 +444,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            SystemSoundPlayer.Play(
+            soundPlayer.Play(
                 ReminderSoundPolicy.Choices[Math.Max(0, ReminderSoundComboBox.SelectedIndex)]);
         }
         catch (Exception ex)
@@ -431,8 +456,53 @@ public partial class MainWindow : Window
     private void UpdateSoundControls()
     {
         var enabled = PlayReminderSoundCheckBox.IsChecked == true;
+        var customSelected =
+            ReminderSoundPolicy.Choices[Math.Max(0, ReminderSoundComboBox.SelectedIndex)] ==
+            "Custom";
         ReminderSoundComboBox.IsEnabled = enabled;
-        PreviewSoundButton.IsEnabled = enabled;
+        PreviewSoundButton.IsEnabled = enabled &&
+            (!customSelected || soundPlayer.HasCustomFile);
+        ChooseCustomSoundButton.IsEnabled = enabled;
+        ChooseCustomSoundButton.Visibility = customSelected
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CustomSoundStatusText.Visibility = customSelected
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!customSelected) return;
+        CustomSoundStatusText.Text = customSoundName is null
+            ? "Choose a 16-bit PCM WAV file, 8-48 kHz, up to 5 MB and 30 seconds."
+            : $"{customSoundName} — stored by Into Focus for future reminders.";
+    }
+
+    private void ReminderSoundComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e) =>
+        UpdateSoundControls();
+
+    private async void ChooseCustomSound_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose a custom reminder sound",
+            Filter = "WAV audio (*.wav)|*.wav",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var info = await soundPlayer.ImportCustomAsync(dialog.FileName);
+            customSoundName = Path.GetFileName(dialog.FileName);
+            UpdateSoundControls();
+            ShowValidation(
+                true,
+                $"{customSoundName} is ready ({info.Duration.TotalSeconds:0.0} seconds).");
+        }
+        catch (Exception ex)
+        {
+            ShowValidation(false, $"The custom sound could not be used: {ex.Message}");
+        }
     }
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)

@@ -28,6 +28,7 @@ public sealed class SettingsStoreTests
             Theme = "Light",
             PlayReminderSound = false,
             ReminderSound = "Asterisk",
+            CustomReminderSoundName = "focus-chime.wav",
             PrivacyMode = true,
         });
         try
@@ -67,6 +68,7 @@ public sealed class SettingsStoreTests
 
             Assert.False(actual.AutomaticUpdateChecks);
             Assert.False(actual.AutomaticUpgrades);
+            Assert.Null(actual.CustomReminderSoundName);
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
         }

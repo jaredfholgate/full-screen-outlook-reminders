@@ -33,11 +33,11 @@ public sealed partial class GitHubUpdateClient
     public const string NoticeAsset = "THIRD-PARTY-NOTICES.txt";
     public const string ChecksumAsset = "FullScreenOutlookReminders-win-x64.sha256";
 
-    private const string RepositoryPath = "/jaredfholgate/full-screen-outlook-reminders";
+    private const string RepositoryPath = "/jaredfholgate/into-focus";
     private static readonly Uri Repository =
-        new("https://api.github.com/repos/jaredfholgate/full-screen-outlook-reminders");
+        new("https://api.github.com/repos/jaredfholgate/into-focus");
     private static readonly Uri LatestRelease =
-        new("https://api.github.com/repos/jaredfholgate/full-screen-outlook-reminders/releases/latest");
+        new("https://api.github.com/repos/jaredfholgate/into-focus/releases/latest");
     private readonly HttpClient http;
 
     public GitHubUpdateClient(HttpClient http) => this.http = http;
