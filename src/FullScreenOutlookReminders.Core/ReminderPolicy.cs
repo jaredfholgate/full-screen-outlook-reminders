@@ -9,17 +9,18 @@ public static class ReminderPolicy
         DateTimeOffset now,
         TimeSpan leadTime,
         IReadOnlySet<string> remindedHashes,
-        bool ignoreEventsWithoutMeetingLink = false)
+        bool ignoreEventsWithoutMeetingLink = false,
+        IReadOnlyCollection<string>? includedResponseStatuses = null)
     {
         var remindAtOrAfter = now - LateDisplayGrace;
         var reminderHorizon = now + leadTime;
 
         return events
             .Where(evt =>
-                !evt.IsAllDay &&
-                !evt.IsCancelled &&
-                !string.Equals(evt.ResponseStatus, "Declined", StringComparison.OrdinalIgnoreCase) &&
-                (!ignoreEventsWithoutMeetingLink || JoinLinkSelector.IsWebUrl(evt.JoinUrl)) &&
+                MeetingEligibility.IsEligible(
+                    evt,
+                    includedResponseStatuses,
+                    ignoreEventsWithoutMeetingLink) &&
                 evt.End > evt.Start &&
                 evt.Start >= remindAtOrAfter &&
                 evt.Start <= reminderHorizon &&
@@ -31,6 +32,7 @@ public static class ReminderPolicy
     }
 
     public static string EventKey(CalendarEvent calendarEvent) =>
+        $"{(calendarEvent.CalendarId is null ? "primary:" : "calendar:" + calendarEvent.CalendarId)}|" +
         $"{calendarEvent.Id}|{calendarEvent.Start.UtcDateTime:O}";
 
     public static string FormatCountdown(DateTimeOffset start, DateTimeOffset now)

@@ -18,6 +18,48 @@ public sealed class ReminderBehaviorTests
             SnoozePolicy.GetNextWake(Now.AddMinutes(3).AddSeconds(20), Now));
     }
 
+    [Fact]
+    public void Snooze_UsesConfiguredIntervalAndFinalMinuteFloor()
+    {
+        Assert.Equal(
+            Now.AddMinutes(1).AddSeconds(20),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(5).AddSeconds(20),
+                Now,
+                intervalSeconds: 120));
+        Assert.Equal(
+            Now.AddSeconds(20),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(1).AddSeconds(20),
+                Now,
+                intervalSeconds: 120));
+        Assert.Equal(
+            Now.AddSeconds(15),
+            SnoozePolicy.GetNextWake(
+                Now.AddMinutes(1).AddSeconds(15),
+                Now,
+                intervalSeconds: 30));
+    }
+
+    [Fact]
+    public void ReminderPolicy_SupportsThirtySecondLeadTime()
+    {
+        var meeting = Event("meeting", Now.AddSeconds(30));
+
+        Assert.Same(
+            meeting,
+            Assert.Single(ReminderPolicy.GetDue(
+                [meeting],
+                Now,
+                TimeSpan.FromSeconds(30),
+                new HashSet<string>())));
+        Assert.Empty(ReminderPolicy.GetDue(
+            [meeting],
+            Now,
+            TimeSpan.FromSeconds(29),
+            new HashSet<string>()));
+    }
+
     [Theory]
     [InlineData(60)]
     [InlineData(59)]
@@ -53,6 +95,19 @@ public sealed class ReminderBehaviorTests
         Assert.Same(
             withoutLink,
             Assert.Single(UpcomingMeetingPolicy.GetUpcoming([withoutLink], Now)));
+    }
+
+    [Fact]
+    public void Upcoming_UsesRequestedCount()
+    {
+        var events = Enumerable.Range(1, 20)
+            .Select(index => Event(index.ToString(), Now.AddMinutes(index)))
+            .Reverse();
+
+        var actual = UpcomingMeetingPolicy.GetUpcoming(events, Now, limit: 3);
+
+        Assert.Equal(3, actual.Count);
+        Assert.Equal(1, actual[0].Start.Minute - Now.Minute);
     }
 
     [Fact]

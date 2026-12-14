@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using System.Net.Http;
 using FullScreenOutlookReminders.Core;
 using Microsoft.Win32;
 
@@ -47,9 +48,17 @@ public sealed class CalendarReminderCoordinator : IDisposable
 
     public AppSettings Settings { get; private set; } = new();
     public bool HasCalendarData { get; private set; }
+    public IReadOnlyList<OutlookCalendarInfo> AvailableCalendars { get; private set; } = [];
     public string Status { get; private set; } = "Starting...";
     public event Action<CalendarEvent>? ReminderReady;
     public event Action<string>? StatusChanged;
+    public event Action<IReadOnlyList<OutlookCalendarInfo>>? CalendarsChanged;
+    public event Action? PauseStateChanged;
+    public bool IsPaused => PausePolicy.IsPaused(Settings, DateTimeOffset.UtcNow);
+    public string? PauseStatus => PausePolicy.Status(Settings, DateTimeOffset.UtcNow);
+
+    internal void SetPreviewSettings(AppSettings settings) =>
+        Settings = AppSettings.Normalize(settings);
 
     public async Task InitializeAsync()
     {
@@ -68,12 +77,46 @@ public sealed class CalendarReminderCoordinator : IDisposable
         {
             ReportStatus("Connecting to Outlook...");
             var now = DateTimeOffset.UtcNow;
-            events = await calendar.GetEventsAsync(
+            string? catalogWarning = null;
+            try
+            {
+                AvailableCalendars = await calendar.GetCalendarsAsync(cancellationToken);
+                _ = Dispatcher.CurrentDispatcher.InvokeAsync(
+                    () => CalendarsChanged?.Invoke(AvailableCalendars));
+            }
+            catch (HttpRequestException)
+            {
+                AvailableCalendars = [];
+                catalogWarning = "Calendar choices could not be loaded.";
+            }
+            var fetch = await calendar.GetEventsAsync(
                 now.AddMinutes(-5),
-                now.AddDays(2),
+                AppSettings.CalendarLookAheadEnd(now, Settings),
+                AvailableCalendars,
+                Settings.SelectedCalendarIds ?? [],
                 cancellationToken);
+            events = fetch.Events;
             HasCalendarData = true;
-            ReportStatus($"Calendar synced {DateTime.Now:t}; {events.Count} events in view.");
+            var selectedMissing = (Settings.SelectedCalendarIds ?? [])
+                .Where(id => AvailableCalendars.Count > 0 &&
+                             AvailableCalendars.All(calendar =>
+                                 !calendar.Id.Equals(id, StringComparison.Ordinal)))
+                .ToArray();
+            var warning = string.Join(
+                " ",
+                new[]
+                {
+                    catalogWarning,
+                    fetch.FailedCalendars.Count > 0
+                        ? $"Could not sync: {string.Join(", ", fetch.FailedCalendars)}."
+                        : null,
+                    selectedMissing.Length > 0
+                        ? "Some selected calendars are no longer available."
+                        : null,
+                }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            ReportStatus(
+                $"Calendar synced {DateTime.Now:t}; {events.Count} events in view." +
+                (warning.Length > 0 ? $" {warning}" : string.Empty));
             await EvaluateAsync(cancellationToken);
         }
         catch (OperationCanceledException)
@@ -120,6 +163,11 @@ public sealed class CalendarReminderCoordinator : IDisposable
         CancellationToken cancellationToken = default)
     {
         var normalized = AppSettings.Normalize(settings);
+        var lookAheadChanged =
+            normalized.CalendarLookAheadHours != Settings.CalendarLookAheadHours;
+        var calendarsChanged = !(normalized.SelectedCalendarIds ?? [])
+            .ToHashSet(StringComparer.Ordinal)
+            .SetEquals(Settings.SelectedCalendarIds ?? []);
         if (AppSettings.LeadTimeChanged(Settings, normalized))
         {
             await markerStore.ClearUpcomingAsync(DateTimeOffset.UtcNow, cancellationToken);
@@ -127,21 +175,64 @@ public sealed class CalendarReminderCoordinator : IDisposable
         }
         Settings = normalized;
         await settingsStore.SaveAsync(Settings, cancellationToken);
-        await EvaluateAsync(cancellationToken);
+        if (lookAheadChanged || calendarsChanged) await RefreshAsync(cancellationToken);
+        else await EvaluateAsync(cancellationToken);
     }
 
     public IReadOnlyList<CalendarEvent> GetUpcomingEvents() =>
         UpcomingMeetingPolicy.GetUpcoming(
             events,
             DateTimeOffset.UtcNow,
-            ignoreEventsWithoutMeetingLink: Settings.IgnoreEventsWithoutMeetingLink);
+            Settings.UpcomingMeetingCount,
+            ignoreEventsWithoutMeetingLink: Settings.IgnoreEventsWithoutMeetingLink,
+            includedResponseStatuses: Settings.IncludedResponseStatuses);
+
+    public IReadOnlyList<CalendarEvent> GetOverlappingEvents(
+        CalendarEvent selected) =>
+        ReminderOverlapPolicy.GetGroup(
+            events,
+            selected,
+            DateTimeOffset.UtcNow,
+            Settings.IgnoreEventsWithoutMeetingLink,
+            Settings.IncludedResponseStatuses);
 
     public DateTimeOffset? Snooze(CalendarEvent calendarEvent)
     {
-        var wakeAt = SnoozePolicy.GetNextWake(calendarEvent.Start, DateTimeOffset.UtcNow);
+        var wakeAt = SnoozePolicy.GetNextWake(
+            calendarEvent.Start,
+            DateTimeOffset.UtcNow,
+            AppSettings.EffectiveSnoozeSeconds(Settings));
         if (wakeAt is not null)
             snoozed[ReminderPolicy.EventKey(calendarEvent)] = (calendarEvent, wakeAt.Value);
         return wakeAt;
+    }
+
+    public async Task PauseAsync(TimeSpan? duration)
+    {
+        Settings = AppSettings.Normalize(Settings with
+        {
+            PauseIndefinitely = duration is null,
+            PauseUntil = duration is null
+                ? null
+                : DateTimeOffset.UtcNow + duration.Value,
+        });
+        await settingsStore.SaveAsync(Settings);
+        ReportStatus(PauseStatus ?? "Reminders are paused.");
+        await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
+    }
+
+    public async Task ResumeAsync()
+    {
+        if (!IsPaused && Settings.PauseUntil is null) return;
+        Settings = AppSettings.Normalize(Settings with
+        {
+            PauseIndefinitely = false,
+            PauseUntil = null,
+        });
+        await settingsStore.SaveAsync(Settings);
+        ReportStatus("Reminders resumed.");
+        await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
+        await EvaluateAsync();
     }
 
     public void ReportStartupError(string message) =>
@@ -154,12 +245,22 @@ public sealed class CalendarReminderCoordinator : IDisposable
         try
         {
             var now = DateTimeOffset.UtcNow;
+            if (!Settings.PauseIndefinitely &&
+                Settings.PauseUntil is { } pauseUntil &&
+                pauseUntil <= now)
+            {
+                Settings = AppSettings.Normalize(Settings with { PauseUntil = null });
+                await settingsStore.SaveAsync(Settings, cancellationToken);
+                await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
+            }
+            if (PausePolicy.IsPaused(Settings, now)) return;
             var due = ReminderPolicy.GetDue(
                 events,
                 now,
-                TimeSpan.FromMinutes(Settings.LeadMinutes),
+                TimeSpan.FromSeconds(AppSettings.EffectiveLeadSeconds(Settings)),
                 markerStore.Current(now),
-                Settings.IgnoreEventsWithoutMeetingLink);
+                Settings.IgnoreEventsWithoutMeetingLink,
+                Settings.IncludedResponseStatuses);
             foreach (var calendarEvent in due)
             {
                 await markerStore.MarkAsync(
@@ -174,10 +275,10 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 var current = events.FirstOrDefault(calendarEvent =>
                     ReminderPolicy.EventKey(calendarEvent) == key);
                 if (current is null ||
-                    current.IsCancelled ||
-                    string.Equals(current.ResponseStatus, "Declined", StringComparison.OrdinalIgnoreCase) ||
-                    (Settings.IgnoreEventsWithoutMeetingLink &&
-                     !JoinLinkSelector.IsWebUrl(current.JoinUrl)))
+                    !MeetingEligibility.IsEligible(
+                        current,
+                        Settings.IncludedResponseStatuses,
+                        Settings.IgnoreEventsWithoutMeetingLink))
                 {
                     snoozed.Remove(key);
                     continue;
@@ -200,7 +301,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
         }
     }
 
-    private void ReportStatus(string message)
+    public void ReportStatus(string message)
     {
         Status = message;
         dispatcher.InvokeAsync(() => StatusChanged?.Invoke(message));

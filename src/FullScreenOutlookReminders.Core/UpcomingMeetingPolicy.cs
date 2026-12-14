@@ -6,21 +6,18 @@ public static class UpcomingMeetingPolicy
         IEnumerable<CalendarEvent> events,
         DateTimeOffset now,
         int limit = 10,
-        bool ignoreEventsWithoutMeetingLink = false)
+        bool ignoreEventsWithoutMeetingLink = false,
+        IReadOnlyCollection<string>? includedResponseStatuses = null)
     {
         if (limit <= 0) return [];
         return events
             .Where(calendarEvent =>
                 calendarEvent.Start >= now &&
                 calendarEvent.End > calendarEvent.Start &&
-                !calendarEvent.IsAllDay &&
-                !calendarEvent.IsCancelled &&
-                (!ignoreEventsWithoutMeetingLink ||
-                 JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)) &&
-                !string.Equals(
-                    calendarEvent.ResponseStatus,
-                    "Declined",
-                    StringComparison.OrdinalIgnoreCase))
+                MeetingEligibility.IsEligible(
+                    calendarEvent,
+                    includedResponseStatuses,
+                    ignoreEventsWithoutMeetingLink))
             .DistinctBy(ReminderPolicy.EventKey, StringComparer.Ordinal)
             .OrderBy(calendarEvent => calendarEvent.Start)
             .ThenBy(calendarEvent => calendarEvent.Subject, StringComparer.Ordinal)
