@@ -4,9 +4,9 @@ The repository does not duplicate the README. `tools/Build-Pages.ps1` creates th
 Jekyll source from the current `README.md` and copies only images referenced by
 that file. Pull requests build and validate the site without publishing it.
 
-Publishing is a manual `GitHub Pages` workflow run on `main`. It intentionally
-does not enable Pages, set the repository custom domain, change DNS, or deploy
-from a pull request.
+The `GitHub Pages` workflow publishes on pushes to `main` and can also be run
+manually on `main`. It does not enable Pages, set the repository custom domain,
+change DNS, or deploy from a pull request.
 
 ## One-time GitHub setup
 
