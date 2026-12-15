@@ -68,6 +68,29 @@ public sealed class ReminderSoundTests
         string expected) =>
         Assert.Equal(expected, ReminderSoundPolicy.Normalize(previous));
 
+    [Fact]
+    public void DefaultSettings_UseWindowsCalendarReminder()
+    {
+        Assert.Equal(
+            ReminderSoundPolicy.Default,
+            ReminderSoundPolicy.Normalize(null));
+        Assert.Equal(
+            ReminderSoundPolicy.Default,
+            AppSettings.Normalize(null).ReminderSound);
+    }
+
+    [Theory]
+    [InlineData("BrightChime")]
+    [InlineData("TwoNoteChime")]
+    [InlineData("SoftPulse")]
+    [InlineData("WindowsNewEmail")]
+    [InlineData("Custom")]
+    public void ExistingSavedSoundChoice_RemainsUnchanged(string saved) =>
+        Assert.Equal(
+            saved,
+            AppSettings.Normalize(
+                new AppSettings { ReminderSound = saved }).ReminderSound);
+
     [Theory]
     [InlineData(
         "WindowsCalendarReminder",

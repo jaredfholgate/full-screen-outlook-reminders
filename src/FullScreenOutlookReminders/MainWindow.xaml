@@ -228,11 +228,11 @@
                             <ComboBox x:Name="ReminderSoundComboBox"
                                       Height="36"
                                       SelectionChanged="ReminderSoundComboBox_SelectionChanged">
-                                <ComboBoxItem Content="Bright chime (default)"/>
+                                <ComboBoxItem Content="Bright chime"/>
                                 <ComboBoxItem Content="Two-note chime"/>
                                 <ComboBoxItem Content="Soft pulse"/>
                                 <ComboBoxItem x:Name="WindowsCalendarReminderSoundComboBoxItem"
-                                              Content="Windows calendar reminder"/>
+                                              Content="Windows calendar reminder (default)"/>
                                 <ComboBoxItem x:Name="WindowsNewEmailSoundComboBoxItem"
                                               Content="Windows new email notification"/>
                                 <ComboBoxItem Content="Custom WAV file"/>
