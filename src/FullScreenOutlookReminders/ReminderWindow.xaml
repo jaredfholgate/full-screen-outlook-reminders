@@ -112,35 +112,31 @@
         </StackPanel>
 
         <StackPanel Grid.Row="2"
+                    HorizontalAlignment="Center">
+            <StackPanel HorizontalAlignment="Center"
+                        Orientation="Horizontal">
+                <Button x:Name="SnoozeButton"
+                        Width="170"
+                        Height="52"
+                        Margin="0,0,12,0"
+                        Click="Snooze_Click"
+                        Content="Snooze"
+                        FontSize="18"/>
+                <Button Width="150"
+                        Height="52"
+                        Click="Dismiss_Click"
+                        Content="Dismiss"
+                        FontSize="18"/>
+            </StackPanel>
+            <Button x:Name="PauseResumeButton"
+                    MinWidth="230"
+                    MinHeight="44"
+                    Margin="0,16,0,0"
+                    Padding="22,10"
                     HorizontalAlignment="Center"
-                    Orientation="Horizontal">
-            <Button x:Name="SnoozeButton"
-                    Width="170"
-                    Height="52"
-                    Margin="0,0,12,0"
-                    Click="Snooze_Click"
-                    Content="Snooze"
-                    FontSize="18"/>
-            <Button x:Name="PauseButton"
-                    Width="150"
-                    Height="52"
-                    Margin="0,0,12,0"
-                    Click="Pause_Click"
-                    Content="Pause"
-                    FontSize="18"/>
-            <Button Width="150"
-                    Height="52"
-                    Click="Dismiss_Click"
-                    Content="Dismiss"
-                    FontSize="18"/>
-            <Button x:Name="ResumeButton"
-                    Width="170"
-                    Height="52"
-                    Margin="12,0,0,0"
-                    Click="Resume_Click"
-                    Content="Resume reminders"
-                    FontSize="18"
-                    Visibility="Collapsed"/>
+                    Click="PauseResume_Click"
+                    Content="Pause all reminders"
+                    FontSize="16"/>
         </StackPanel>
     </Grid>
 </Window>

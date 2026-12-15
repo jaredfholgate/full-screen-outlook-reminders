@@ -58,15 +58,29 @@ public sealed class CalendarReminderCoordinator : IDisposable
     public event Action<IReadOnlyList<OutlookCalendarInfo>>? CalendarsChanged;
     public event Action? AccountChanged;
     public event Action? PauseStateChanged;
+    public event Action? SettingsChanged;
     public bool IsPaused => PausePolicy.IsPaused(Settings, DateTimeOffset.UtcNow);
     public bool IsSignInWindowVisible => tokens.IsSignInWindowVisible;
-    public string? PauseStatus => PausePolicy.Status(Settings, DateTimeOffset.UtcNow);
+    public string? PauseStatus => PausePolicy.Status(
+        Settings,
+        DateTimeOffset.UtcNow,
+        Settings.ClockFormat);
+    private DateTimeOffset? lastCalendarSync;
+    private int lastCalendarEventCount;
+    private string lastCalendarSyncWarning = string.Empty;
 
     internal void SetPreviewSettings(AppSettings settings) =>
         Settings = AppSettings.Normalize(settings);
 
     internal void SetPreviewAccount(OutlookAccountInfo account) =>
         SetAccount(account);
+
+    internal void SetPreviewCalendars(
+        IReadOnlyList<OutlookCalendarInfo> calendars)
+    {
+        AvailableCalendars = calendars;
+        CalendarsChanged?.Invoke(calendars);
+    }
 
     public async Task InitializeAsync()
     {
@@ -134,9 +148,10 @@ public sealed class CalendarReminderCoordinator : IDisposable
                         ? "Some selected calendars are no longer available."
                         : null,
                 }.Where(value => !string.IsNullOrWhiteSpace(value)));
-            ReportStatus(
-                $"Calendar synced {DateTime.Now:t}; {events.Count} events in view." +
-                (warning.Length > 0 ? $" {warning}" : string.Empty));
+            lastCalendarSync = DateTimeOffset.Now;
+            lastCalendarEventCount = events.Count;
+            lastCalendarSyncWarning = warning;
+            ReportStatus(CalendarSyncStatus());
             await EvaluateAsync(cancellationToken);
         }
         catch (OperationCanceledException)
@@ -185,6 +200,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
         CancellationToken cancellationToken = default)
     {
         var normalized = AppSettings.Normalize(settings);
+        var clockFormatChanged =
+            normalized.ClockFormat != Settings.ClockFormat;
         var lookAheadChanged =
             normalized.CalendarLookAheadHours != Settings.CalendarLookAheadHours;
         var calendarsChanged = !(normalized.SelectedCalendarIds ?? [])
@@ -197,6 +214,10 @@ public sealed class CalendarReminderCoordinator : IDisposable
         }
         Settings = normalized;
         await settingsStore.SaveAsync(Settings, cancellationToken);
+        if (clockFormatChanged && lastCalendarSync is not null)
+            ReportStatus(CalendarSyncStatus());
+        if (clockFormatChanged)
+            await dispatcher.InvokeAsync(() => SettingsChanged?.Invoke());
         if (lookAheadChanged || calendarsChanged) await RefreshAsync(cancellationToken);
         else await EvaluateAsync(cancellationToken);
     }
@@ -312,11 +333,6 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 Settings.IncludedResponseStatuses);
             foreach (var calendarEvent in due)
             {
-                await markerStore.MarkAsync(
-                    ReminderPolicy.EventKey(calendarEvent),
-                    calendarEvent.Start,
-                    calendarEvent.End + TimeSpan.FromMinutes(5),
-                    cancellationToken);
                 await dispatcher.InvokeAsync(() => ReminderReady?.Invoke(calendarEvent));
             }
             foreach (var (key, value) in snoozed.ToArray())
@@ -350,11 +366,39 @@ public sealed class CalendarReminderCoordinator : IDisposable
         }
     }
 
+    public async Task MarkReminderShownAsync(CalendarEvent calendarEvent)
+    {
+        try
+        {
+            await markerStore.MarkAsync(
+                ReminderPolicy.EventKey(calendarEvent),
+                calendarEvent.Start,
+                calendarEvent.End + TimeSpan.FromMinutes(5));
+        }
+        catch (Exception ex) when (
+            ex is System.IO.IOException or
+            UnauthorizedAccessException or
+            System.Text.Json.JsonException)
+        {
+            ReportStatus($"Reminder marker could not be saved: {ex.Message}");
+        }
+    }
+
     public void ReportStatus(string message)
     {
         Status = message;
         dispatcher.InvokeAsync(() => StatusChanged?.Invoke(message));
     }
+
+    private string CalendarSyncStatus() =>
+        $"Calendar synced " +
+        TimeFormatPolicy.FormatTime(
+            lastCalendarSync!.Value,
+            Settings.ClockFormat) +
+        $"; {lastCalendarEventCount} events in view." +
+        (lastCalendarSyncWarning.Length > 0
+            ? $" {lastCalendarSyncWarning}"
+            : string.Empty);
 
     private void ClearAccount() =>
         SetAccount(null, "Waiting for Outlook sign-in...");

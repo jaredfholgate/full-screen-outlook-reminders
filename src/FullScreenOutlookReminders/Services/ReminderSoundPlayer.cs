@@ -1,6 +1,7 @@
 using System.IO;
 using System.Media;
 using System.Windows;
+using Microsoft.Win32;
 using FullScreenOutlookReminders.Core;
 
 namespace FullScreenOutlookReminders.Services;
@@ -23,6 +24,20 @@ public sealed class ReminderSoundPlayer : IDisposable
 
     public bool HasCustomFile =>
         File.Exists(customStore.CustomPath);
+
+    public string? UnavailableReason(string? choice)
+    {
+        var selected = ReminderSoundPolicy.Normalize(choice);
+        if (selected == "Custom")
+        {
+            return HasCustomFile
+                ? null
+                : "Choose a custom WAV file before using this sound.";
+        }
+        return ReminderSoundPolicy.WindowsEventName(selected) is null
+            ? null
+            : ResolveSystemSound(selected).UnavailableReason;
+    }
 
     public void Play(string? choice)
     {
@@ -50,6 +65,15 @@ public sealed class ReminderSoundPlayer : IDisposable
             customStore.ReadInfo();
             return File.ReadAllBytes(customStore.CustomPath);
         }
+        if (ReminderSoundPolicy.WindowsEventName(selected) is not null)
+        {
+            var systemSound = ResolveSystemSound(selected);
+            if (systemSound.FilePath is null)
+            {
+                throw new InvalidDataException(systemSound.UnavailableReason);
+            }
+            return File.ReadAllBytes(systemSound.FilePath);
+        }
         var asset = ReminderSoundPolicy.BundledAsset(selected)!;
         using var resource = System.Windows.Application.GetResourceStream(
             new Uri(
@@ -60,6 +84,24 @@ public sealed class ReminderSoundPlayer : IDisposable
         using var output = new MemoryStream();
         resource.CopyTo(output);
         return output.ToArray();
+    }
+
+    private static SystemSoundResolution ResolveSystemSound(string choice)
+    {
+        var eventName = ReminderSoundPolicy.WindowsEventName(choice)!;
+        var relativePath =
+            $@"AppEvents\Schemes\Apps\.Default\{eventName}\.Current";
+        string? registeredPath = null;
+        using (var currentUser = Registry.CurrentUser.OpenSubKey(relativePath))
+        {
+            registeredPath = currentUser?.GetValue(null) as string;
+        }
+        if (string.IsNullOrWhiteSpace(registeredPath))
+        {
+            using var localMachine = Registry.LocalMachine.OpenSubKey(relativePath);
+            registeredPath = localMachine?.GetValue(null) as string;
+        }
+        return SystemSoundPolicy.Resolve(choice, registeredPath, File.Exists);
     }
 
     public void Dispose()

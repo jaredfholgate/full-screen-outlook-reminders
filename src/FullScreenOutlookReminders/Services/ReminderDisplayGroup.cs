@@ -15,6 +15,7 @@ public sealed class ReminderDisplayGroup : IDisposable
     private readonly TimeSpan? autoDismiss;
     private readonly bool privacyMode;
     private bool isPaused;
+    private string clockFormat;
     private readonly List<ReminderWindow> windows = [];
     private readonly ReminderActionLifecycle externalAction = new();
     private bool dismissed;
@@ -29,7 +30,8 @@ public sealed class ReminderDisplayGroup : IDisposable
         TimeSpan? autoDismiss = null,
         IReadOnlyList<CalendarEvent>? group = null,
         bool privacyMode = false,
-        bool isPaused = false)
+        bool isPaused = false,
+        string? clockFormat = null)
     {
         this.calendarEvent = calendarEvent;
         this.group = group ?? [calendarEvent];
@@ -39,6 +41,7 @@ public sealed class ReminderDisplayGroup : IDisposable
         this.autoDismiss = autoDismiss;
         this.privacyMode = privacyMode;
         this.isPaused = isPaused;
+        this.clockFormat = TimeFormatPolicy.Normalize(clockFormat);
         SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
         RebuildWindows();
     }
@@ -60,6 +63,12 @@ public sealed class ReminderDisplayGroup : IDisposable
     public void SetPaused(bool paused)
     {
         isPaused = paused;
+        UpdateWindows();
+    }
+
+    public void SetClockFormat(string? value)
+    {
+        clockFormat = TimeFormatPolicy.Normalize(value);
         UpdateWindows();
     }
 
@@ -112,7 +121,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 calendarEvent,
                 new Rectangle(display.Left, display.Top, display.Width, display.Height),
                 snoozeSeconds,
-                autoDismiss);
+                autoDismiss,
+                clockFormat);
             window.Dismissed += Dismiss;
             window.Snoozed += Snooze;
             window.JoinRequested += Join;
@@ -129,7 +139,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 group,
                 privacyMode,
                 privacyRevealed,
-                isPaused);
+                isPaused,
+                clockFormat);
         }
     }
 
@@ -175,7 +186,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 group,
                 privacyMode,
                 privacyRevealed,
-                isPaused);
+                isPaused,
+                clockFormat);
         }
     }
 

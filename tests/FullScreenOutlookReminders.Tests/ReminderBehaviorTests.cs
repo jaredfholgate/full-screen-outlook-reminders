@@ -159,6 +159,52 @@ public sealed class ReminderBehaviorTests
     }
 
     [Fact]
+    public void ReminderQueue_AllowsManualPreviewButDefersAutomaticWhilePaused()
+    {
+        var firstAutomatic = Event("automatic-1", Now.AddMinutes(10));
+        var secondAutomatic = Event("automatic-2", Now.AddMinutes(12));
+        var manual = Event("manual", Now.AddMinutes(14));
+        var queue = new ReminderWindowQueue();
+
+        Assert.True(queue.TryEnqueue(firstAutomatic));
+        Assert.True(queue.TryEnqueue(secondAutomatic));
+        Assert.True(queue.TryEnqueue(manual, isManualPreview: true));
+        Assert.True(queue.TryActivateNext(
+            out var selected,
+            out var isManual,
+            allowAutomatic: false));
+        Assert.Same(manual, selected);
+        Assert.True(isManual);
+        queue.CompleteActive();
+        Assert.False(queue.TryActivateNext(
+            out _,
+            out _,
+            allowAutomatic: false));
+        Assert.True(queue.TryActivateNext(
+            out selected,
+            out isManual,
+            allowAutomatic: true));
+        Assert.Same(firstAutomatic, selected);
+        Assert.False(isManual);
+    }
+
+    [Fact]
+    public void ReminderQueue_PromotesQueuedAutomaticEventForManualPreview()
+    {
+        var meeting = Event("meeting", Now.AddMinutes(10));
+        var queue = new ReminderWindowQueue();
+
+        Assert.True(queue.TryEnqueue(meeting));
+        Assert.True(queue.TryEnqueue(meeting, isManualPreview: true));
+        Assert.True(queue.TryActivateNext(
+            out var selected,
+            out var isManual,
+            allowAutomatic: false));
+        Assert.Same(meeting, selected);
+        Assert.True(isManual);
+    }
+
+    [Fact]
     public void DisplayPolicy_DefaultsToEveryScreenAndSupportsPrimaryOnly()
     {
         var displays = new[]

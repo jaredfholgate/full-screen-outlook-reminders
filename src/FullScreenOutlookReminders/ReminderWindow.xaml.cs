@@ -25,19 +25,29 @@ public partial class ReminderWindow : Window
     private readonly TimeSpan? autoDismiss;
     private readonly DateTimeOffset openedAt = DateTimeOffset.UtcNow;
     private CalendarEvent calendarEvent;
+    private bool isPaused;
+    private string clockFormat;
 
     public ReminderWindow(
         CalendarEvent calendarEvent,
         Rectangle? screenBounds = null,
         int snoozeSeconds = 60,
-        TimeSpan? autoDismiss = null)
+        TimeSpan? autoDismiss = null,
+        string? clockFormat = null)
     {
         InitializeComponent();
         this.screenBounds = screenBounds;
         this.snoozeSeconds = snoozeSeconds;
         this.autoDismiss = autoDismiss;
         this.calendarEvent = calendarEvent;
-        ShowMeeting(calendarEvent, [calendarEvent], privacyMode: false, privacyRevealed: false, isPaused: false);
+        this.clockFormat = TimeFormatPolicy.Normalize(clockFormat);
+        ShowMeeting(
+            calendarEvent,
+            [calendarEvent],
+            privacyMode: false,
+            privacyRevealed: false,
+            isPaused: false,
+            this.clockFormat);
         timer.Tick += Timer_Tick;
         Loaded += (_, _) =>
         {
@@ -61,9 +71,13 @@ public partial class ReminderWindow : Window
         IReadOnlyList<CalendarEvent> group,
         bool privacyMode,
         bool privacyRevealed,
-        bool isPaused)
+        bool isPaused,
+        string? clockFormat = null)
     {
         calendarEvent = selected;
+        this.isPaused = isPaused;
+        this.clockFormat = TimeFormatPolicy.Normalize(
+            clockFormat ?? this.clockFormat);
         var showDetails = !privacyMode || privacyRevealed;
         SubjectText.Text = MeetingPrivacy.Subject(
             selected,
@@ -75,7 +89,10 @@ public partial class ReminderWindow : Window
             "\n",
             new[]
             {
-                $"{start:dddd, d MMMM · h:mm tt}-{end:h:mm tt}",
+                $"{start:dddd, d MMMM} · " +
+                TimeFormatPolicy.FormatTime(start, this.clockFormat) +
+                "-" +
+                TimeFormatPolicy.FormatTime(end, this.clockFormat),
                 showDetails ? selected.Location : null,
                 showDetails ? selected.Organizer : null,
                 showDetails ? selected.CalendarName : null,
@@ -109,17 +126,25 @@ public partial class ReminderWindow : Window
                 ReminderPolicy.EventKey(candidate) != ReminderPolicy.EventKey(selected))
             .Select(candidate => new PeerMeetingOption(
                 candidate,
-                $"{candidate.Start.ToLocalTime():h:mm tt}  " +
+                TimeFormatPolicy.FormatTime(
+                    candidate.Start.ToLocalTime(),
+                    this.clockFormat) +
+                "  " +
                 MeetingPrivacy.Subject(candidate, privacyMode, privacyRevealed),
-                MeetingPrivacy.Tooltip(candidate, privacyMode, privacyRevealed)))
+                MeetingPrivacy.Tooltip(
+                    candidate,
+                    privacyMode,
+                    privacyRevealed,
+                    this.clockFormat)))
             .ToArray();
         OverlappingItems.ItemsSource = peers;
         OverlappingPanel.Visibility =
             peers.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         RevealButton.Visibility =
             privacyMode && !privacyRevealed ? Visibility.Visible : Visibility.Collapsed;
-        ResumeButton.Visibility = isPaused ? Visibility.Visible : Visibility.Collapsed;
-        PauseButton.Visibility = isPaused ? Visibility.Collapsed : Visibility.Visible;
+        PauseResumeButton.Content = isPaused
+            ? "Resume all reminders"
+            : "Pause all reminders";
         Icon = isPaused
             ? AppIconProvider.PausedWindowIcon
             : AppIconProvider.NormalWindowIcon;
@@ -188,14 +213,17 @@ public partial class ReminderWindow : Window
     private void Reveal_Click(object sender, RoutedEventArgs e) =>
         RevealRequested?.Invoke();
 
-    private void Pause_Click(object sender, RoutedEventArgs e)
+    private void PauseResume_Click(object sender, RoutedEventArgs e)
     {
+        if (isPaused)
+        {
+            ResumeRequested?.Invoke();
+            return;
+        }
         var menu = new System.Windows.Controls.ContextMenu();
-        menu.Items.Add(PauseMenuItem("15 minutes", TimeSpan.FromMinutes(15)));
-        menu.Items.Add(PauseMenuItem("30 minutes", TimeSpan.FromMinutes(30)));
-        menu.Items.Add(PauseMenuItem("1 hour", TimeSpan.FromHours(1)));
-        menu.Items.Add(PauseMenuItem("Until I resume", null));
-        menu.PlacementTarget = PauseButton;
+        foreach (var choice in PausePolicy.Choices)
+            menu.Items.Add(PauseMenuItem(choice.Label, choice.Duration));
+        menu.PlacementTarget = PauseResumeButton;
         menu.IsOpen = true;
     }
 
@@ -205,9 +233,6 @@ public partial class ReminderWindow : Window
         item.Click += (_, _) => PauseRequested?.Invoke(duration);
         return item;
     }
-
-    private void Resume_Click(object sender, RoutedEventArgs e) =>
-        ResumeRequested?.Invoke();
 
     private void Dismiss_Click(object sender, RoutedEventArgs e) => RequestDismiss();
 

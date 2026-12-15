@@ -113,6 +113,10 @@ public sealed class ExpandedBehaviorTests
         Assert.False(PausePolicy.IsPaused(
             new AppSettings { PauseUntil = Now.AddMinutes(-1) },
             Now));
+        Assert.Equal(
+            new[] { "15 minutes", "30 minutes", "1 hour", "Until resumed" },
+            PausePolicy.Choices.Select(choice => choice.Label));
+        Assert.Null(PausePolicy.Choices[^1].Duration);
     }
 
     [Fact]
