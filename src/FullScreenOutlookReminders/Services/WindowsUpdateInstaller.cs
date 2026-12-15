@@ -21,12 +21,22 @@ public static class WindowsUpdateInstaller
         {
             throw new InvalidOperationException("The update target changed before installation.");
         }
-        var start = new ProcessStartInfo(staged.ExecutablePath)
+        using var launcher = UpdateLaunchFile.Create(
+            staged.ExecutablePath,
+            Path.GetDirectoryName(targetExecutable)!,
+            staged.ExecutableHash);
+        var start = new ProcessStartInfo(launcher.Path)
         {
             UseShellExecute = false,
         };
         start.ArgumentList.Add("--apply-update");
         start.ArgumentList.Add($"--update-pid={Environment.ProcessId}");
+        if (Environment.GetEnvironmentVariable(
+                "INTOFOCUS_SUPERVISOR_PID") is { } supervisorPid)
+        {
+            start.ArgumentList.Add(
+                $"--update-supervisor-pid={supervisorPid}");
+        }
         start.ArgumentList.Add($"--update-target={targetExecutable}");
         start.ArgumentList.Add($"--update-notice={targetNotice}");
         start.ArgumentList.Add($"--staged-notice={staged.NoticePath}");
@@ -60,6 +70,9 @@ public static class WindowsUpdateInstaller
             throw new ArgumentException("The update README arguments are incomplete.");
         }
         var processId = int.Parse(Required(args, "--update-pid"));
+        var supervisorPid = Optional(args, "--update-supervisor-pid") is { } supervisor
+            ? int.Parse(supervisor)
+            : (int?)null;
         var stagedExecutable = Environment.ProcessPath
             ?? throw new InvalidOperationException("The staged executable path is unavailable.");
         var localApplicationData =
@@ -89,6 +102,12 @@ public static class WindowsUpdateInstaller
                 throw new InvalidDataException("The staged update failed its final integrity check.");
             }
             await WaitForExitAsync(processId, TimeSpan.FromSeconds(45));
+            if (supervisorPid is { } pendingSupervisor)
+            {
+                await WaitForExitAsync(
+                    pendingSupervisor,
+                    TimeSpan.FromSeconds(45));
+            }
             var directory = Path.GetDirectoryName(targetExecutable)!;
             replacement = Path.Combine(directory, $".replacement-{Guid.NewGuid():N}.exe");
             executableBackup = targetExecutable + ".previous";
@@ -113,7 +132,7 @@ public static class WindowsUpdateInstaller
             restarted = Process.Start(new ProcessStartInfo(targetExecutable)
             {
                 UseShellExecute = true,
-                Arguments = "--background",
+                Arguments = "--supervisor",
             });
             if (restarted is null) throw new IOException("The updated application could not be started.");
             await Task.Delay(TimeSpan.FromSeconds(5));
@@ -144,7 +163,7 @@ public static class WindowsUpdateInstaller
                 Process.Start(new ProcessStartInfo(targetExecutable)
                 {
                     UseShellExecute = true,
-                    Arguments = "--background",
+                    Arguments = "--supervisor",
                 });
             return 1;
         }

@@ -162,7 +162,7 @@ public sealed class OutlookCalendarClient
         Uri url,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; ; attempt++)
+        for (var authAttempt = 0; ; authAttempt++)
         {
             var authorization = (await tokens.GetTokenAsync()).Split(' ', 2);
             var current = url;
@@ -170,35 +170,45 @@ public sealed class OutlookCalendarClient
             {
                 if (!OutlookHttpBoundary.IsSameOrigin(current, url))
                     throw new InvalidDataException("Outlook refused a cross-origin request.");
-                using var request = new HttpRequestMessage(HttpMethod.Get, current);
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    authorization[0],
-                    authorization.Length > 1 ? authorization[1] : null);
-                request.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
-                using var response = await http.SendAsync(
-                    request,
-                    HttpCompletionOption.ResponseHeadersRead,
+                var response = await TransientHttpRetryPolicy.SendAsync(
+                    async token =>
+                    {
+                        using var request =
+                            new HttpRequestMessage(HttpMethod.Get, current);
+                        request.Headers.Authorization = new AuthenticationHeaderValue(
+                            authorization[0],
+                            authorization.Length > 1 ? authorization[1] : null);
+                        request.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
+                        return await http.SendAsync(
+                            request,
+                            HttpCompletionOption.ResponseHeadersRead,
+                            token);
+                    },
                     cancellationToken);
-                if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+                using (response)
                 {
-                    tokens.Invalidate();
-                    break;
+                    if (response.StatusCode == HttpStatusCode.Unauthorized && authAttempt == 0)
+                    {
+                        tokens.Invalidate();
+                        break;
+                    }
+                    if (IsRedirect(response.StatusCode))
+                    {
+                        var redirect = OutlookHttpBoundary.Redirect(
+                            current,
+                            response.Headers.Location?.OriginalString,
+                            redirectCount);
+                        if (redirect is null)
+                            throw new InvalidDataException("Outlook refused an unsafe redirect.");
+                        current = redirect;
+                        continue;
+                    }
+                    response.EnsureSuccessStatusCode();
+                    return (
+                        JsonNode.Parse(
+                            await response.Content.ReadAsStringAsync(cancellationToken))!,
+                        current);
                 }
-                if (IsRedirect(response.StatusCode))
-                {
-                    var redirect = OutlookHttpBoundary.Redirect(
-                        current,
-                        response.Headers.Location?.OriginalString,
-                        redirectCount);
-                    if (redirect is null)
-                        throw new InvalidDataException("Outlook refused an unsafe redirect.");
-                    current = redirect;
-                    continue;
-                }
-                response.EnsureSuccessStatusCode();
-                return (
-                    JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!,
-                    current);
             }
         }
     }

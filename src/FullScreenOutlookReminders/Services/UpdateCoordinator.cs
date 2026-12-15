@@ -161,6 +161,17 @@ public sealed class UpdateCoordinator : IDisposable
 
     public void TryCleanStaging()
     {
+        if (Environment.ProcessPath is { } processPath &&
+            Path.GetDirectoryName(processPath) is { } installDirectory)
+        {
+            UpdateLaunchFile.TryCleanPrevious(installDirectory);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10));
+                if (Directory.Exists(installDirectory))
+                    UpdateLaunchFile.TryCleanPrevious(installDirectory);
+            });
+        }
         var root = Path.Combine(dataPath, "updates");
         if (!Directory.Exists(root)) return;
         foreach (var directory in Directory.EnumerateDirectories(root))

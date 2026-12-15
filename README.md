@@ -34,7 +34,7 @@ All settings are saved as `settings.json` under the data folder selected by the 
 | Show reminders | 1 minute | Minutes accept 0-60 in exact whole-second increments; seconds accept 0-3600 whole seconds. Controls the countdown lead time and when a reminder becomes due. |
 | Snooze interval | 1 minute | Minutes accept 1/60-60, converted to exact whole seconds; seconds accept 1-3600. Snooze is hidden when no later reminder time exists before the meeting starts. |
 | Events shown in the tray menu | 10 | 1-50 eligible upcoming events, ordered through the existing upcoming-event policy. |
-| Start with Windows | On | Adds or removes the current-user background launch entry. Windows startup uses `--background`. |
+| Start with Windows | On | Adds or removes a supervised current-user background launch entry. The supervisor restarts unexpected worker exits with bounded backoff and stops for intentional exit, update, permanent startup, or session-ending states. |
 | Appearance | Follow system | Follow system, Light, or Dark. |
 | Clock format | 24-hour | Displays reminder, overlap, tray, pause-until, and calendar-sync times in 24-hour (`HH:mm`) or 12-hour (`h:mm tt`) format. Dates and local time zone handling are unchanged. |
 | Show each reminder on all connected screens | On | Off limits the reminder to the primary screen. |
@@ -73,7 +73,7 @@ Requirements: Windows 10 or 11, Microsoft Edge WebView2 Runtime, and .NET 10 SDK
 dotnet run --project src\FullScreenOutlookReminders\IntoFocus.csproj
 ```
 
-On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches it with `--background`.
+On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches the supervisor with `--supervisor`; it starts the background tray worker and replaces it only after an unexpected exit. The supervisor retries three fast failures with backoff and then stops logging restart exhaustion rather than looping forever. A tray **Exit** remains intentional and is not restarted.
 
 To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup registration:
 
@@ -99,8 +99,9 @@ foreach ($rid in @('win-x64', 'win-arm64')) {
 The published executables are self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
 
 The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected. A selected calendar that fails to sync is reported while successful calendars continue to work.
+Safe calendar `GET` requests retry bounded transient timeouts, 429, and 5xx/network failures with backoff; permanent 4xx/authentication, unsafe redirect, configuration and parsing failures remain visible. Retry-After is honored when available and capped so refresh never loops indefinitely.
 
-The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Version discovery follows GitHub's canonical `/releases/latest` redirect and rejects untrusted or malformed destinations without using the REST API quota. Asset URLs are then constructed from the trusted [jaredfholgate/into-focus](https://github.com/jaredfholgate/into-focus) release tag and SHA-256 checked before replacement; the current per-user installation path is required. Lookup failures, including web throttling, remain explicit update errors rather than reporting the app as current. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
+The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Version discovery follows GitHub's canonical `/releases/latest` redirect and rejects untrusted or malformed destinations without using the REST API quota. Asset URLs are then constructed from the trusted [jaredfholgate/into-focus](https://github.com/jaredfholgate/into-focus) release tag and SHA-256 checked before replacement. The verified updater executable is copied into the per-user installation directory, re-hashed while write/delete-locked, and only then started; the mutable data-directory staging copy is never executed. The current per-user installation path is required. Lookup failures, including web throttling, remain explicit update errors rather than reporting the app as current. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
 
 The repository was renamed from `jaredfholgate/full-screen-outlook-reminders`. GitHub preserves web redirects. Releases produced from this version use the `IntoFocus` project, executable, archive, and checksum names.
 

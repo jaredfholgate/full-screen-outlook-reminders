@@ -12,6 +12,7 @@ public partial class App : System.Windows.Application
 {
     private static readonly TimeSpan AutoUpgradeSafetyBuffer = TimeSpan.FromMinutes(5);
     private Mutex? singleInstance;
+    private Mutex? supervisorInstance;
     private EventWaitHandle? showSignal;
     private WindowsStartupRegistration? startup;
     private CalendarReminderCoordinator? coordinator;
@@ -61,6 +62,12 @@ public partial class App : System.Windows.Application
     private async Task StartAsync(StartupEventArgs e)
     {
         ApplyTheme(ThemePolicy.System);
+
+        if (e.Args.Contains("--supervisor", StringComparer.OrdinalIgnoreCase))
+        {
+            await RunSupervisorAsync();
+            return;
+        }
 
         if (e.Args.Contains("--settings-preview", StringComparer.OrdinalIgnoreCase))
         {
@@ -704,6 +711,7 @@ public partial class App : System.Windows.Application
         activeReminder?.Dispose();
         showSignal?.Dispose();
         singleInstance?.Dispose();
+        supervisorInstance?.Dispose();
         SystemEvents.UserPreferenceChanged -= ThemePreferenceChanged;
         base.OnExit(e);
     }
@@ -722,6 +730,8 @@ public partial class App : System.Windows.Application
         var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "unknown";
         var mode = args.Contains("--apply-update", StringComparer.OrdinalIgnoreCase)
             ? DiagnosticLaunchMode.ApplyUpdate
+            : args.Contains("--supervisor", StringComparer.OrdinalIgnoreCase)
+                ? DiagnosticLaunchMode.Supervisor
             : args.Contains("--settings-preview", StringComparer.OrdinalIgnoreCase)
                 ? DiagnosticLaunchMode.SettingsPreview
                 : args.Contains("--demo", StringComparer.OrdinalIgnoreCase)
@@ -880,7 +890,30 @@ public partial class App : System.Windows.Application
         if (exiting) return;
         exiting = true;
         exitReason = reason;
-        Shutdown(exitCode);
+        Shutdown(ProcessRecoveryPolicy.ExitCode(reason, exitCode));
+    }
+
+    private async Task RunSupervisorAsync()
+    {
+        supervisorInstance = new Mutex(
+            initiallyOwned: true,
+            AppPaths.SupervisorInstanceName,
+            out var ownsMutex);
+        if (!ownsMutex)
+        {
+            diagnostics?.WriteSupervisor("already-running");
+            RequestShutdown(DiagnosticExitReason.SingleInstance);
+            return;
+        }
+        var processPath = Environment.ProcessPath
+            ?? throw new InvalidOperationException(
+                "The supervisor executable path is unavailable.");
+        var code = await new SupervisorService(
+            processPath,
+            diagnostics!).RunAsync(CancellationToken.None);
+        RequestShutdown(
+            DiagnosticExitReason.SupervisorComplete,
+            code);
     }
 
     private static bool OpenJoinLink(CalendarEvent calendarEvent)

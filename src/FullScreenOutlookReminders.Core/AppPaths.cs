@@ -10,6 +10,7 @@ public static class AppPaths
     public const string DataLocationFile = "data-location.txt";
     public const string DataDirectoryName = "IntoFocus";
     public const string SingleInstanceName = @"Local\IntoFocus";
+    public const string SupervisorInstanceName = @"Local\IntoFocus.Supervisor";
     public const string StartupValueName = "IntoFocus";
 
     public static string PrepareDataDirectory(
