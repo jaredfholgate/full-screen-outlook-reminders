@@ -12,6 +12,11 @@ public sealed class UpdateCoordinator : IDisposable
     {
         Timeout = TimeSpan.FromSeconds(60),
     };
+    private readonly HttpClient discoveryHttp =
+        new(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = TimeSpan.FromSeconds(60),
+        };
     private readonly GitHubUpdateClient client;
     private readonly SemaphoreSlim checkGate = new(1, 1);
     private readonly SemaphoreSlim installGate = new(1, 1);
@@ -22,7 +27,7 @@ public sealed class UpdateCoordinator : IDisposable
     public UpdateCoordinator(string dataPath)
     {
         this.dataPath = dataPath;
-        client = new GitHubUpdateClient(http);
+        client = new GitHubUpdateClient(http, discoveryHttp);
         CurrentVersion = typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0);
     }
 
@@ -222,6 +227,7 @@ public sealed class UpdateCoordinator : IDisposable
         disposed = true;
         checkGate.Dispose();
         installGate.Dispose();
+        discoveryHttp.Dispose();
         http.Dispose();
     }
 }

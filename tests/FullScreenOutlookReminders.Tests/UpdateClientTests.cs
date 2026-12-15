@@ -112,17 +112,26 @@ public sealed class UpdateClientTests
     }
 
     [Fact]
-    public async Task CheckAsync_NoPublishedReleaseAfterConfirmedRepository()
+    public async Task CheckAsync_NoPublishedReleaseUsesOnlyTrustedWebEndpoint()
     {
+        var requests = 0;
         using var http = new HttpClient(new ResponseHandler(request =>
-            request.RequestUri!.AbsolutePath.EndsWith("/releases/latest", StringComparison.Ordinal)
+        {
+            requests++;
+            Assert.Equal(Uri.UriSchemeHttps, request.RequestUri!.Scheme);
+            Assert.Equal("github.com", request.RequestUri.Host);
+            return request.RequestUri!.AbsolutePath.EndsWith(
+                "/releases/latest",
+                StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
-                : new HttpResponseMessage(HttpStatusCode.OK)));
+                : new HttpResponseMessage(HttpStatusCode.OK);
+        }));
 
         var result = await new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3));
 
         Assert.Null(result.LatestVersion);
         Assert.Null(result.Available);
+        Assert.Equal(2, requests);
     }
 
     [Fact]
@@ -138,18 +147,66 @@ public sealed class UpdateClientTests
     }
 
     [Fact]
+    public async Task CheckAsync_RejectsRedirectWithoutLocation()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.Found)));
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3)));
+
+        Assert.Contains("missing a location", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CheckAsync_ReturnsLatestVersionWhenAlreadyCurrent()
     {
         using var http = new HttpClient(new ResponseHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(ReleaseJson("v1.2.3")),
-            }));
+            Redirect("https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3")));
 
         var result = await new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3, 0));
 
         Assert.Equal(new Version(1, 2, 3), result.LatestVersion);
         Assert.Null(result.Available);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/jaredfholgate/into-focus/releases/tag/v1.2.3")]
+    [InlineData("https://github.com/example/into-focus/releases/tag/v1.2.3")]
+    [InlineData("https://github.com/jaredfholgate/into-focus/releases/tag/latest")]
+    [InlineData("https://github.com/jaredfholgate/into-focus/releases/tag/v1.2")]
+    [InlineData("https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3?draft=true")]
+    public async Task CheckAsync_RejectsUntrustedOrMalformedRedirect(
+        string location)
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            Redirect(location)));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 2)));
+    }
+
+    [Fact]
+    public async Task CheckAsync_TrustedRedirectBuildsArchitecturePackageUrls()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            Redirect("https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3")));
+        var client = new GitHubUpdateClient(http);
+
+        var result = await client.CheckAsync(new Version(1, 2, 2));
+
+        Assert.Equal(new Version(1, 2, 3), result.LatestVersion);
+        Assert.NotNull(result.Available);
+        Assert.EndsWith(
+            UpdateArchitecture.ArchiveAsset(
+                RuntimeInformation.OSArchitecture),
+            result.Available.Archive!.AbsolutePath,
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            UpdateArchitecture.ChecksumAsset(
+                RuntimeInformation.OSArchitecture),
+            result.Available.ArchiveChecksums!.AbsolutePath,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,6 +219,19 @@ public sealed class UpdateClientTests
             new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3)));
 
         Assert.Contains("503", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CheckAsync_ReportsRateLimitInsteadOfUpToDate()
+    {
+        using var http = new HttpClient(new ResponseHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.TooManyRequests)));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new GitHubUpdateClient(http).CheckAsync(new Version(1, 2, 3)));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Contains("429", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -413,6 +483,13 @@ public sealed class UpdateClientTests
 
     private static string Download(string asset) =>
         $"https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/{asset}";
+
+    private static HttpResponseMessage Redirect(string location)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Found);
+        response.Headers.Location = new Uri(location);
+        return response;
+    }
 
     private static byte[] Archive(
         params (string Name, byte[] Content)[] entries) =>

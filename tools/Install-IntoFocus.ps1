@@ -13,10 +13,6 @@ $Notice = 'THIRD-PARTY-NOTICES.txt'
 $Readme = 'README.md'
 $InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\IntoFocus'
 $DataLocationFile = 'data-location.txt'
-$Headers = @{
-    Accept = 'application/vnd.github+json'
-    'User-Agent' = 'IntoFocus-Installer'
-}
 $PackageLimits = @{
     $Executable = 200MB
     $Notice = 1MB
@@ -367,6 +363,26 @@ function Invoke-SelfTest
         {
             throw 'The architecture selection self-test failed.'
         }
+        $trustedRedirect = [Uri](
+            'https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3')
+        if ((Resolve-ReleaseTag $trustedRedirect) -ne 'v1.2.3')
+        {
+            throw 'The latest-release redirect self-test failed.'
+        }
+        try
+        {
+            Resolve-ReleaseTag (
+                [Uri]'https://example.test/jaredfholgate/into-focus/releases/tag/v1.2.3')
+            throw 'The self-test did not reject an untrusted release redirect.'
+        }
+        catch
+        {
+            if ($_.Exception.Message -eq
+                'The self-test did not reject an untrusted release redirect.')
+            {
+                throw
+            }
+        }
         $defaultInstall = Join-Path $root 'default-install'
         $customData = Join-Path $root 'custom-data'
         if ((Resolve-DataDirectory '' $defaultInstall) -ne $defaultInstall -or
@@ -541,31 +557,67 @@ function Invoke-SelfTest
     }
 }
 
-function Get-Release
+function Resolve-ReleaseTag([System.Uri]$Location)
 {
-    if ([string]::IsNullOrWhiteSpace($Version))
+    if ($null -eq $Location -or
+        $Location.Scheme -ne 'https' -or
+        $Location.Host -ine 'github.com' -or
+        -not $Location.IsDefaultPort -or
+        -not [string]::IsNullOrEmpty($Location.UserInfo) -or
+        -not [string]::IsNullOrEmpty($Location.Query) -or
+        -not [string]::IsNullOrEmpty($Location.Fragment) -or
+        $Location.AbsolutePath -notmatch
+            '^/jaredfholgate/into-focus/releases/tag/(v\d+\.\d+\.\d+)$')
     {
-        $uri = "https://api.github.com/repos/$Repository/releases/latest"
+        throw 'GitHub latest-release redirect is not trusted.'
     }
-    else
+    return $Matches[1]
+}
+
+function Get-ReleaseTag
+{
+    if (-not [string]::IsNullOrWhiteSpace($Version))
     {
         $normalized = $Version.TrimStart('v', 'V')
         if ($normalized -notmatch '^\d+\.\d+\.\d+$')
         {
             throw 'Version must be X.Y.Z or vX.Y.Z.'
         }
-        $uri = "https://api.github.com/repos/$Repository/releases/tags/v$normalized"
+        return "v$normalized"
     }
-    $release = Invoke-RestMethod -Uri $uri -Headers $Headers
-    if ($release.prerelease -or $release.draft)
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(60)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd('IntoFocus-Installer')
+    try
     {
-        throw 'The selected release must be a published stable release.'
+        $responseTask = $client.GetAsync(
+            "https://github.com/$Repository/releases/latest",
+            [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+        $response = $responseTask.GetAwaiter().GetResult()
+        try
+        {
+            $status = [int]$response.StatusCode
+            if ($status -eq 404)
+            {
+                throw 'No published stable release is available yet.'
+            }
+            if ($status -lt 300 -or $status -ge 400)
+            {
+                throw "GitHub latest-release check failed ($status)."
+            }
+            return Resolve-ReleaseTag $response.Headers.Location
+        }
+        finally
+        {
+            $response.Dispose()
+        }
     }
-    if ($release.tag_name -notmatch '^v\d+\.\d+\.\d+$')
+    finally
     {
-        throw "Release tag '$($release.tag_name)' is not supported."
+        $client.Dispose()
     }
-    return $release
 }
 
 if ($SelfTest)
@@ -574,8 +626,7 @@ if ($SelfTest)
     return
 }
 
-$release = Get-Release
-$tag = $release.tag_name
+$tag = Get-ReleaseTag
 $rid = Get-RuntimeIdentifier
 $resolvedDataDirectory = Resolve-DataDirectory $DataDirectory $InstallDirectory
 Assert-DataDirectoryWritable $resolvedDataDirectory
@@ -593,11 +644,6 @@ try
     {
         $expectedUrl =
             "https://github.com/$Repository/releases/download/$tag/$name"
-        $asset = @($release.assets | Where-Object name -eq $name)
-        if ($asset.Count -ne 1 -or $asset[0].browser_download_url -ine $expectedUrl)
-        {
-            throw "The release does not contain the trusted $name download URL."
-        }
         Invoke-WebRequest -UseBasicParsing `
             -Uri $expectedUrl `
             -OutFile (Join-Path $staging $name)
