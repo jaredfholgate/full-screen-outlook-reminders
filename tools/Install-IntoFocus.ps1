@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Version,
+    [string]$DataDirectory,
     [switch]$NoStart,
     [switch]$SelfTest
 )
@@ -11,6 +12,7 @@ $Executable = 'IntoFocus.exe'
 $Notice = 'THIRD-PARTY-NOTICES.txt'
 $Readme = 'README.md'
 $InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\IntoFocus'
+$DataLocationFile = 'data-location.txt'
 $Headers = @{
     Accept = 'application/vnd.github+json'
     'User-Agent' = 'IntoFocus-Installer'
@@ -27,8 +29,7 @@ function Get-RuntimeIdentifier(
 {
     $architecture = if ([string]::IsNullOrWhiteSpace($NativeArchitecture)) {
         $ProcessArchitecture
-    }
-    else {
+    } else {
         $NativeArchitecture
     }
     switch ($architecture.ToUpperInvariant())
@@ -37,6 +38,59 @@ function Get-RuntimeIdentifier(
         'AMD64' { return 'win-x64' }
         'X64' { return 'win-x64' }
         default { throw "Into Focus does not publish an archive for Windows $architecture." }
+    }
+}
+
+function Normalize-DataDirectory([string]$Value)
+{
+    if ([string]::IsNullOrWhiteSpace($Value) -or
+        -not [System.IO.Path]::IsPathRooted($Value) -or
+        $Value.IndexOfAny([char[]]"`r`n") -ge 0)
+    {
+        throw 'The data directory must be an absolute path.'
+    }
+    return [System.IO.Path]::GetFullPath($Value.Trim())
+}
+
+function Resolve-DataDirectory(
+    [string]$Requested,
+    [string]$Destination,
+    [string]$LocationFile = $DataLocationFile)
+{
+    if (-not [string]::IsNullOrWhiteSpace($Requested))
+    {
+        return Normalize-DataDirectory $Requested
+    }
+    $configuration = Join-Path $Destination $LocationFile
+    if (Test-Path -LiteralPath $configuration -PathType Leaf)
+    {
+        if ((Get-Item -LiteralPath $configuration).Length -gt 4096)
+        {
+            throw 'The saved data directory configuration is too large.'
+        }
+        return Normalize-DataDirectory (
+            [System.IO.File]::ReadAllText($configuration))
+    }
+    return Normalize-DataDirectory $Destination
+}
+
+function Assert-DataDirectoryWritable([string]$Path)
+{
+    $normalized = Normalize-DataDirectory $Path
+    New-Item -ItemType Directory -Force -Path $normalized | Out-Null
+    if (-not (Test-Path -LiteralPath $normalized -PathType Container))
+    {
+        throw "The data directory is not a folder: $normalized"
+    }
+    $probe = Join-Path $normalized (
+        '.write-test-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try
+    {
+        [System.IO.File]::WriteAllBytes($probe, [byte[]]::new(1))
+    }
+    finally
+    {
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -313,6 +367,35 @@ function Invoke-SelfTest
         {
             throw 'The architecture selection self-test failed.'
         }
+        $defaultInstall = Join-Path $root 'default-install'
+        $customData = Join-Path $root 'custom-data'
+        if ((Resolve-DataDirectory '' $defaultInstall) -ne $defaultInstall -or
+            (Resolve-DataDirectory $customData $defaultInstall) -ne $customData)
+        {
+            throw 'The data-directory selection self-test failed.'
+        }
+        New-Item -ItemType Directory -Force -Path $defaultInstall | Out-Null
+        [System.IO.File]::WriteAllText(
+            (Join-Path $defaultInstall $DataLocationFile),
+            $customData)
+        if ((Resolve-DataDirectory '' $defaultInstall) -ne $customData)
+        {
+            throw 'The saved custom data directory was not retained.'
+        }
+        Assert-DataDirectoryWritable $customData
+        try
+        {
+            Resolve-DataDirectory 'relative-data' $defaultInstall
+            throw 'The self-test did not reject a relative data directory.'
+        }
+        catch
+        {
+            if ($_.Exception.Message -eq
+                'The self-test did not reject a relative data directory.')
+            {
+                throw
+            }
+        }
         $source = Join-Path $root 'source'
         New-Item -ItemType Directory -Force -Path $source | Out-Null
         foreach ($name in $PackageLimits.Keys)
@@ -356,6 +439,8 @@ function Invoke-SelfTest
                 (Join-Path $installed $name),
                 "$name previous")
         }
+        $preservedData = Join-Path $installed 'settings.json'
+        [System.IO.File]::WriteAllText($preservedData, 'existing settings')
         try
         {
             Install-StagedFiles $source $installed (Join-Path $root 'rollback') $parsed {
@@ -377,6 +462,18 @@ function Invoke-SelfTest
             {
                 throw "Installer rollback did not restore $name."
             }
+        }
+        if ([System.IO.File]::ReadAllText($preservedData) -ne
+            'existing settings')
+        {
+            throw 'Installer rollback changed files outside the package.'
+        }
+        Install-StagedFiles $source $installed (
+            Join-Path $root 'successful-reinstall') $parsed
+        if ([System.IO.File]::ReadAllText($preservedData) -ne
+            'existing settings')
+        {
+            throw 'Successful reinstall changed files outside the package.'
         }
 
         $unsafe = Join-Path $root 'unsafe.zip'
@@ -480,6 +577,8 @@ if ($SelfTest)
 $release = Get-Release
 $tag = $release.tag_name
 $rid = Get-RuntimeIdentifier
+$resolvedDataDirectory = Resolve-DataDirectory $DataDirectory $InstallDirectory
+Assert-DataDirectoryWritable $resolvedDataDirectory
 $archive = "IntoFocus-$rid.zip"
 $manifest = "IntoFocus-$rid.sha256"
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) (
@@ -541,26 +640,58 @@ try
         throw 'Exit Into Focus from the tray before running this installer.'
     }
 
-    Install-StagedFiles $contents $InstallDirectory $backup $hashes {
-        if (-not $NoStart)
-        {
-            $started = Start-Process -FilePath $installedExecutable `
-                -ArgumentList '--background' -PassThru
-            Start-Sleep -Seconds 5
-            $started.Refresh()
-            if ($started.HasExited -or -not $started.Responding)
+    $dataLocation = Join-Path $InstallDirectory $DataLocationFile
+    $hadDataLocation = Test-Path -LiteralPath $dataLocation -PathType Leaf
+    $previousDataLocation = if ($hadDataLocation)
+    {
+        [System.IO.File]::ReadAllText($dataLocation)
+    }
+    else
+    {
+        $null
+    }
+    try
+    {
+        Install-StagedFiles $contents $InstallDirectory $backup $hashes {
+            [System.IO.File]::WriteAllText(
+                $dataLocation,
+                $resolvedDataDirectory,
+                [System.Text.UTF8Encoding]::new($false))
+            if (-not $NoStart)
             {
-                if (-not $started.HasExited)
+                $started = Start-Process -FilePath $installedExecutable `
+                    -ArgumentList '--background' -PassThru
+                Start-Sleep -Seconds 5
+                $started.Refresh()
+                if ($started.HasExited -or -not $started.Responding)
                 {
-                    Stop-Process -Id $started.Id -Force
-                    $started.WaitForExit()
+                    if (-not $started.HasExited)
+                    {
+                        Stop-Process -Id $started.Id -Force
+                        $started.WaitForExit()
+                    }
+                    throw 'The installed release did not remain responsive after starting.'
                 }
-                throw 'The installed release did not remain responsive after starting.'
             }
         }
     }
+    catch
+    {
+        if ($hadDataLocation)
+        {
+            [System.IO.File]::WriteAllText(
+                $dataLocation,
+                $previousDataLocation,
+                [System.Text.UTF8Encoding]::new($false))
+        }
+        elseif (Test-Path -LiteralPath $dataLocation)
+        {
+            Remove-Item -LiteralPath $dataLocation -Force
+        }
+        throw
+    }
 
-    Write-Output "Installed Into Focus $tag for $rid at $InstallDirectory."
+    Write-Output "Installed Into Focus $tag for $rid at $InstallDirectory with data at $resolvedDataDirectory."
 }
 finally
 {

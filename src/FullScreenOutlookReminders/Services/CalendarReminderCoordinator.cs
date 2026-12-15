@@ -12,6 +12,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
     private readonly OwaTokenProvider tokens;
     private readonly OutlookCalendarClient calendar;
     private readonly SemaphoreSlim refreshLock = new(1, 1);
+    private readonly AsyncOperationLifetime refreshLifetime = new();
     private readonly DispatcherTimer refreshTimer = new()
     {
         Interval = TimeSpan.FromMinutes(5),
@@ -94,15 +95,23 @@ public sealed class CalendarReminderCoordinator : IDisposable
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
-        if (disposed || !await refreshLock.WaitAsync(0, cancellationToken)) return;
+        if (!refreshLifetime.TryEnter()) return;
+        using var linkedCancellation = CancellationTokenSource
+            .CreateLinkedTokenSource(
+                cancellationToken,
+                refreshLifetime.CancellationToken);
+        var effectiveCancellation = linkedCancellation.Token;
+        var acquired = false;
         try
         {
+            if (!await refreshLock.WaitAsync(0, effectiveCancellation)) return;
+            acquired = true;
             ReportStatus("Connecting to Outlook...");
             var now = DateTimeOffset.UtcNow;
             string? catalogWarning = null;
             try
             {
-                SetAccount(await calendar.GetAccountAsync(cancellationToken));
+                SetAccount(await calendar.GetAccountAsync(effectiveCancellation));
             }
             catch (OperationCanceledException)
             {
@@ -114,7 +123,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
             }
             try
             {
-                AvailableCalendars = await calendar.GetCalendarsAsync(cancellationToken);
+                AvailableCalendars =
+                    await calendar.GetCalendarsAsync(effectiveCancellation);
                 _ = Dispatcher.CurrentDispatcher.InvokeAsync(
                     () => CalendarsChanged?.Invoke(AvailableCalendars));
             }
@@ -128,7 +138,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 AppSettings.CalendarLookAheadEnd(now, Settings),
                 AvailableCalendars,
                 Settings.SelectedCalendarIds ?? [],
-                cancellationToken);
+                effectiveCancellation);
             events = fetch.Events;
             HasCalendarData = true;
             var selectedMissing = (Settings.SelectedCalendarIds ?? [])
@@ -152,7 +162,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
             lastCalendarEventCount = events.Count;
             lastCalendarSyncWarning = warning;
             ReportStatus(CalendarSyncStatus());
-            await EvaluateAsync(cancellationToken);
+            await EvaluateAsync(effectiveCancellation);
         }
         catch (OperationCanceledException)
         {
@@ -163,7 +173,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
         }
         finally
         {
-            refreshLock.Release();
+            if (acquired) refreshLock.Release();
+            refreshLifetime.Exit();
         }
     }
 
@@ -212,8 +223,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
             await markerStore.ClearUpcomingAsync(DateTimeOffset.UtcNow, cancellationToken);
             snoozed.Clear();
         }
-        Settings = normalized;
-        await settingsStore.SaveAsync(Settings, cancellationToken);
+        Settings = await settingsStore.SaveAsync(normalized, cancellationToken);
         if (clockFormatChanged && lastCalendarSync is not null)
             ReportStatus(CalendarSyncStatus());
         if (clockFormatChanged)
@@ -279,14 +289,14 @@ public sealed class CalendarReminderCoordinator : IDisposable
 
     public async Task PauseAsync(TimeSpan? duration)
     {
-        Settings = AppSettings.Normalize(Settings with
+        var paused = AppSettings.Normalize(Settings with
         {
             PauseIndefinitely = duration is null,
             PauseUntil = duration is null
                 ? null
                 : DateTimeOffset.UtcNow + duration.Value,
         });
-        await settingsStore.SaveAsync(Settings);
+        Settings = await settingsStore.SaveAsync(paused);
         ReportStatus(PauseStatus ?? "Reminders are paused.");
         await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
     }
@@ -294,12 +304,12 @@ public sealed class CalendarReminderCoordinator : IDisposable
     public async Task ResumeAsync()
     {
         if (!IsPaused && Settings.PauseUntil is null) return;
-        Settings = AppSettings.Normalize(Settings with
+        var resumed = AppSettings.Normalize(Settings with
         {
             PauseIndefinitely = false,
             PauseUntil = null,
         });
-        await settingsStore.SaveAsync(Settings);
+        Settings = await settingsStore.SaveAsync(resumed);
         ReportStatus("Reminders resumed.");
         await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
         await EvaluateAsync();
@@ -319,8 +329,9 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 Settings.PauseUntil is { } pauseUntil &&
                 pauseUntil <= now)
             {
-                Settings = AppSettings.Normalize(Settings with { PauseUntil = null });
-                await settingsStore.SaveAsync(Settings, cancellationToken);
+                Settings = await settingsStore.SaveAsync(
+                    AppSettings.Normalize(Settings with { PauseUntil = null }),
+                    cancellationToken);
                 await dispatcher.InvokeAsync(() => PauseStateChanged?.Invoke());
             }
             if (PausePolicy.IsPaused(Settings, now)) return;
@@ -432,7 +443,10 @@ public sealed class CalendarReminderCoordinator : IDisposable
         SystemEvents.PowerModeChanged -= PowerModeChanged;
         SystemEvents.SessionSwitch -= SessionSwitch;
         tokens.IdentityInvalidated -= ClearAccount;
-        refreshLock.Dispose();
-        tokens.Dispose();
+        refreshLifetime.Dispose(() =>
+        {
+            refreshLock.Dispose();
+            tokens.Dispose();
+        });
     }
 }

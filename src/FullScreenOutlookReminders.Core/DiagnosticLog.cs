@@ -33,6 +33,7 @@ public enum DiagnosticExceptionSource
     Dispatcher,
     AppDomain,
     UnobservedTask,
+    SettingsPersistence,
 }
 
 public sealed class DiagnosticLog
