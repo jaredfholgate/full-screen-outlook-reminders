@@ -232,13 +232,14 @@ public sealed class CalendarReminderCoordinator : IDisposable
         else await EvaluateAsync(cancellationToken);
     }
 
-    public IReadOnlyList<CalendarEvent> GetUpcomingEvents() =>
+    public IReadOnlyList<CalendarEvent> GetTrayEvents() =>
         UpcomingMeetingPolicy.GetUpcoming(
             events,
             DateTimeOffset.UtcNow,
             Settings.UpcomingMeetingCount,
             ignoreEventsWithoutMeetingLink: Settings.IgnoreEventsWithoutMeetingLink,
-            includedResponseStatuses: Settings.IncludedResponseStatuses);
+            includedResponseStatuses: Settings.IncludedResponseStatuses,
+            includeInProgress: true);
 
     public IReadOnlyList<CalendarEvent> GetOverlappingEvents(
         CalendarEvent selected) =>

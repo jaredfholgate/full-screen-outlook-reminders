@@ -13,41 +13,41 @@ public sealed class TrayController : IDisposable
     private readonly Action showSettings;
     private readonly Action refresh;
     private readonly Action signIn;
-    private readonly Action demo;
-    private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming;
+    private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> events;
     private readonly Action<CalendarEvent> preview;
     private readonly Func<string?> pauseStatus;
     private readonly Action<TimeSpan?> pause;
     private readonly Action resume;
     private readonly Func<string> clockFormat;
     private readonly Func<bool> privacyMode;
+    private readonly Func<string> clickAction;
     private readonly Action exit;
 
     public TrayController(
         Action showSettings,
         Action refresh,
         Action signIn,
-        Action demo,
-        Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming,
+        Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> events,
         Action<CalendarEvent> preview,
         Func<string?> pauseStatus,
         Action<TimeSpan?> pause,
         Action resume,
         Func<string> clockFormat,
         Func<bool> privacyMode,
+        Func<string> clickAction,
         Action exit)
     {
         this.showSettings = showSettings;
         this.refresh = refresh;
         this.signIn = signIn;
-        this.demo = demo;
-        this.upcoming = upcoming;
+        this.events = events;
         this.preview = preview;
         this.pauseStatus = pauseStatus;
         this.pause = pause;
         this.resume = resume;
         this.clockFormat = clockFormat;
         this.privacyMode = privacyMode;
+        this.clickAction = clickAction;
         this.exit = exit;
         applicationIcon = Environment.ProcessPath is { } processPath
             ? Icon.ExtractAssociatedIcon(processPath)
@@ -65,10 +65,25 @@ public sealed class TrayController : IDisposable
         icon.MouseClick += (_, args) =>
         {
             if (args.Button != MouseButtons.Left) return;
-            var calendar = upcoming();
-            if (calendar.HasCalendarData && calendar.Events.Count > 0)
+            var action = clickAction();
+            if (TrayClickPolicy.ShowsSettings(action))
             {
-                preview(calendar.Events[0]);
+                showSettings();
+                return;
+            }
+            if (TrayClickPolicy.ShowsContextMenu(action))
+            {
+                menu.Show(Cursor.Position);
+                return;
+            }
+            var calendar = events();
+            var meeting = TrayClickPolicy.SelectMeeting(
+                action,
+                calendar.Events,
+                DateTimeOffset.UtcNow);
+            if (calendar.HasCalendarData && meeting is not null)
+            {
+                preview(meeting);
                 return;
             }
             icon.ShowBalloonTip(
@@ -84,7 +99,8 @@ public sealed class TrayController : IDisposable
     private void BuildMenu()
     {
         menu.Items.Clear();
-        var calendar = upcoming();
+        var calendar = events();
+        var now = DateTimeOffset.UtcNow;
         if (!calendar.HasCalendarData)
         {
             menu.Items.Add(new ToolStripMenuItem("Calendar not loaded yet") { Enabled = false });
@@ -97,11 +113,18 @@ public sealed class TrayController : IDisposable
         {
             foreach (var meeting in calendar.Events)
             {
+                var inProgress = meeting.Start <= now && meeting.End > now;
                 var label = MeetingPrivacy.TrayLabel(
                     meeting,
                     privacyMode(),
-                    clockFormat());
-                menu.Items.Add(label, null, (_, _) => preview(meeting));
+                    clockFormat(),
+                    inProgress);
+                var item = new ToolStripMenuItem(
+                    label,
+                    null,
+                    (_, _) => preview(meeting));
+                if (inProgress) item.AccessibleName = $"In progress: {label}";
+                menu.Items.Add(item);
             }
         }
 
@@ -128,7 +151,6 @@ public sealed class TrayController : IDisposable
         menu.Items.Add("Open settings", null, (_, _) => showSettings());
         menu.Items.Add("Refresh calendar", null, (_, _) => refresh());
         menu.Items.Add("Sign in or retry", null, (_, _) => signIn());
-        menu.Items.Add("Show demo reminder", null, (_, _) => demo());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
     }

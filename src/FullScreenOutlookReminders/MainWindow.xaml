@@ -141,6 +141,26 @@
                                      Style="{StaticResource FieldTextBoxStyle}"/>
                         </Grid>
 
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
+                                <ColumnDefinition Width="264"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="Tray icon click"/>
+                            <ComboBox x:Name="TrayClickActionComboBox"
+                                      Grid.Column="1"
+                                      Height="36"
+                                      Margin="12,0,0,0"
+                                      AutomationProperties.Name="Tray icon click action">
+                                <ComboBoxItem Content="Show full screen next meeting"/>
+                                <ComboBoxItem Content="Show full screen next or current meeting"/>
+                                <ComboBoxItem Content="Show settings dialog"/>
+                                <ComboBoxItem Content="Show context menu"/>
+                            </ComboBox>
+                        </Grid>
+
                         <CheckBox x:Name="StartWithWindowsCheckBox"
                                   Margin="0,16,0,0"
                                   Style="{StaticResource SettingCheckBoxStyle}"
