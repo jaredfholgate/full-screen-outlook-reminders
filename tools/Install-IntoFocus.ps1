@@ -90,6 +90,217 @@ function Assert-DataDirectoryWritable([string]$Path)
     }
 }
 
+function Initialize-JobProbe
+{
+    if ('IntoFocusJobProbe' -as [type])
+    {
+        return
+    }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+public static class IntoFocusJobProbe
+{
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool IsProcessInJob(
+        IntPtr processHandle,
+        IntPtr jobHandle,
+        out bool result);
+
+    public static bool IsInJob(int processId)
+    {
+        Process process = Process.GetProcessById(processId);
+        try
+        {
+            bool result;
+            if (!IsProcessInJob(process.Handle, IntPtr.Zero, out result))
+            {
+                throw new System.ComponentModel.Win32Exception(
+                    Marshal.GetLastWin32Error());
+            }
+            return result;
+        }
+        finally
+        {
+            process.Dispose();
+        }
+    }
+}
+'@
+}
+
+function Test-ProcessInJob([int]$ProcessId)
+{
+    Initialize-JobProbe
+    return [IntoFocusJobProbe]::IsInJob($ProcessId)
+}
+
+function ConvertTo-WindowsArgument([string]$Argument)
+{
+    if ($Argument.Length -gt 0 -and $Argument -notmatch '[\s"]')
+    {
+        return $Argument
+    }
+    $result = '"'
+    $backslashes = 0
+    foreach ($character in $Argument.ToCharArray())
+    {
+        if ($character -eq '\')
+        {
+            $backslashes++
+        }
+        elseif ($character -eq '"')
+        {
+            $result += '\' * ($backslashes * 2 + 1)
+            $result += '"'
+            $backslashes = 0
+        }
+        else
+        {
+            $result += '\' * $backslashes
+            $result += $character
+            $backslashes = 0
+        }
+    }
+    $result += '\' * ($backslashes * 2)
+    return $result + '"'
+}
+
+function ConvertTo-WindowsCommandLine([string[]]$Arguments)
+{
+    return (($Arguments | ForEach-Object {
+        ConvertTo-WindowsArgument $_
+    }) -join ' ')
+}
+
+function Test-ProcessStartedByTaskScheduler([int]$ProcessId)
+{
+    $current = $ProcessId
+    for ($depth = 0; $depth -lt 8; $depth++)
+    {
+        $process = Get-CimInstance Win32_Process `
+            -Filter "ProcessId=$current" -ErrorAction SilentlyContinue
+        if ($null -eq $process)
+        {
+            break
+        }
+        $parent = [int]$process.ParentProcessId
+        $scheduler = Get-CimInstance Win32_Service `
+            -Filter "ProcessId=$parent" -ErrorAction SilentlyContinue |
+            Where-Object Name -eq 'Schedule'
+        if ($null -ne $scheduler)
+        {
+            return $true
+        }
+        if ($parent -eq $PID)
+        {
+            return $false
+        }
+        $current = $parent
+    }
+    return $false
+}
+
+function Stop-ProcessTree([int]$ProcessId)
+{
+    $children = @(Get-CimInstance Win32_Process `
+        -Filter "ParentProcessId=$ProcessId" -ErrorAction SilentlyContinue)
+    foreach ($child in $children)
+    {
+        Stop-ProcessTree ([int]$child.ProcessId)
+    }
+    Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+}
+
+function Start-IndependentProcess(
+    [string]$FilePath,
+    [string[]]$Arguments)
+{
+    $commandLine = ConvertTo-WindowsCommandLine $Arguments
+    if (-not (Test-ProcessInJob $PID))
+    {
+        return Start-Process -FilePath $FilePath `
+            -ArgumentList $commandLine -PassThru
+    }
+
+    $taskName = 'IntoFocus-Launch-' + [Guid]::NewGuid().ToString('N')
+    $registeredTask = $null
+    $startedProcessId = $null
+    try
+    {
+        $service = New-Object -ComObject Schedule.Service
+        $service.Connect()
+        $folder = $service.GetFolder('\')
+        $definition = $service.NewTask(0)
+        $definition.RegistrationInfo.Description =
+            'Temporary Into Focus supervised launch'
+        $definition.Principal.LogonType = 3
+        $definition.Principal.RunLevel = 0
+        $definition.Settings.AllowDemandStart = $true
+        $definition.Settings.ExecutionTimeLimit = 'PT0S'
+        $definition.Settings.MultipleInstances = 1
+        $action = $definition.Actions.Create(0)
+        $action.Path = $FilePath
+        $action.Arguments = $commandLine
+        $action.WorkingDirectory = [System.IO.Path]::GetDirectoryName($FilePath)
+        $registeredTask = $folder.RegisterTaskDefinition(
+            $taskName,
+            $definition,
+            6,
+            $null,
+            $null,
+            3,
+            $null)
+        $runningTask = $registeredTask.Run($null)
+        $deadline = (Get-Date).AddSeconds(10)
+        do
+        {
+            Start-Sleep -Milliseconds 100
+            $startedProcessId = [int]$runningTask.EnginePID
+        }
+        while ($startedProcessId -le 0 -and (Get-Date) -lt $deadline)
+        if ($startedProcessId -le 0)
+        {
+            throw 'Task Scheduler did not start the independent application process.'
+        }
+        $startedProcess = Get-Process -Id $startedProcessId -ErrorAction Stop
+        if (-not (Test-ProcessStartedByTaskScheduler $startedProcessId))
+        {
+            throw 'Task Scheduler did not own the independent application process.'
+        }
+        $folder.DeleteTask($taskName, 0)
+        $registeredTask = $null
+        return $startedProcess
+    }
+    catch
+    {
+        $launchFailure = $_.Exception.Message
+        if ($startedProcessId -gt 0)
+        {
+            Stop-ProcessTree $startedProcessId
+        }
+        if ($null -ne $registeredTask)
+        {
+            try
+            {
+                $folder.DeleteTask($taskName, 0)
+                $registeredTask = $null
+            }
+            catch
+            {
+                $cleanupFailure = $_.Exception.Message
+                throw (
+                    'The installed application could not be launched independently: ' +
+                    "$launchFailure The temporary task also could not be removed: " +
+                    $cleanupFailure)
+            }
+        }
+        throw "The installed application could not be launched independently: $launchFailure"
+    }
+}
+
 function Read-Manifest([string]$Path, [string[]]$Required)
 {
     $hashes = @{}
@@ -491,6 +702,22 @@ function Invoke-SelfTest
         {
             throw 'Successful reinstall changed files outside the package.'
         }
+        $probeProcess = Start-IndependentProcess (
+            [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        ) @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 15')
+        try
+        {
+            Start-Sleep -Seconds 2
+            $probeProcess.Refresh()
+            if ($probeProcess.HasExited)
+            {
+                throw 'The independent process launch self-test exited early.'
+            }
+        }
+        finally
+        {
+            Stop-ProcessTree $probeProcess.Id
+        }
 
         $unsafe = Join-Path $root 'unsafe.zip'
         New-TestArchive $unsafe @('../outside.txt', $Executable, $Notice)
@@ -549,7 +776,7 @@ function Invoke-SelfTest
                 throw
             }
         }
-        Write-Output 'Installer architecture, archive, extraction, checksum, and rollback self-tests passed.'
+        Write-Output 'Installer architecture, archive, extraction, checksum, rollback, and independent launch self-tests passed.'
     }
     finally
     {
@@ -705,8 +932,8 @@ try
                 [System.Text.UTF8Encoding]::new($false))
             if (-not $NoStart)
             {
-                $started = Start-Process -FilePath $installedExecutable `
-                    -ArgumentList '--supervisor' -PassThru
+                $started = Start-IndependentProcess `
+                    $installedExecutable @('--supervisor')
                 Start-Sleep -Seconds 5
                 $started.Refresh()
                 $supervisedChild = Get-CimInstance Win32_Process `
@@ -716,8 +943,7 @@ try
                 {
                     if (-not $started.HasExited)
                     {
-                        Stop-Process -Id $started.Id -Force
-                        $started.WaitForExit()
+                        Stop-ProcessTree $started.Id
                     }
                     throw 'The installed release did not remain responsive after starting.'
                 }
