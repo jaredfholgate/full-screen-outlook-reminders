@@ -40,4 +40,6 @@ The primary calendar is always included. By default, reminders appear one minute
 
 Into Focus uses Outlook on the web to access your calendars. Organization policies and Conditional Access still apply, and changes to Outlook on the web may affect the app. Outlook sign-in data and app settings are stored locally; the Outlook access token is kept in memory only.
 
-For implementation, development, and release details, see the [design and development notes](https://github.com/jaredfholgate/into-focus/blob/main/docs/design.md). Third-party attribution is in [THIRD-PARTY-NOTICES.txt](https://github.com/jaredfholgate/into-focus/blob/main/THIRD-PARTY-NOTICES.txt).
+For help, see [Support](https://github.com/jaredfholgate/into-focus/blob/main/SUPPORT.md). To contribute, see [Contributing](https://github.com/jaredfholgate/into-focus/blob/main/CONTRIBUTING.md) and the [design notes](https://github.com/jaredfholgate/into-focus/blob/main/docs/design.md).
+
+Into Focus is licensed under the [MIT License](https://github.com/jaredfholgate/into-focus/blob/main/LICENSE); see [third-party notices](https://github.com/jaredfholgate/into-focus/blob/main/THIRD-PARTY-NOTICES.txt) for attribution.
