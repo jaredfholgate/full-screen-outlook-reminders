@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - README.md
+      - docs/settings.md
       - .github/workflows/pages.yml
       - pages/**
       - tools/Build-Pages.ps1
@@ -47,10 +48,13 @@ jobs:
         shell: bash
         run: |
           test -s _site/index.html
+          test -s _site/settings/index.html
           test -s _site/favicon.ico
           test -s _site/assets/branding/Into-Focus-Logo.png
           test -s _site/assets/screenshots/Reminder-Dark-Overlap.png
           grep -E 'rel="icon" href="[^"]*favicon\.ico"' _site/index.html
+          grep -F 'href="settings/"' _site/index.html
+          grep -F 'Look ahead for meetings' _site/settings/index.html
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4

@@ -6,6 +6,7 @@ $RepositoryRoot = [System.IO.Path]::GetFullPath(
     (Join-Path $PSScriptRoot '..'))
 $OutputDirectory = Join-Path $RepositoryRoot 'artifacts\pages-source'
 $ReadmePath = Join-Path $RepositoryRoot 'README.md'
+$SettingsPath = Join-Path $RepositoryRoot 'docs\settings.md'
 $ConfigPath = Join-Path $RepositoryRoot 'pages\_config.yml'
 $IncludesPath = Join-Path $RepositoryRoot 'pages\_includes'
 $FaviconPath = Join-Path $RepositoryRoot 'assets\AppIcon.ico'
@@ -23,6 +24,9 @@ Copy-Item -LiteralPath $FaviconPath `
     -Destination (Join-Path $OutputDirectory 'favicon.ico')
 
 $readme = [System.IO.File]::ReadAllText($ReadmePath)
+$readme = $readme.Replace(
+    'https://github.com/jaredfholgate/into-focus/blob/main/docs/settings.md',
+    'settings/')
 $frontMatter = @'
 ---
 layout: default
@@ -34,6 +38,19 @@ permalink: /
 [System.IO.File]::WriteAllText(
     (Join-Path $OutputDirectory 'index.md'),
     $frontMatter + $readme,
+    [System.Text.UTF8Encoding]::new($false))
+
+$settingsFrontMatter = @'
+---
+layout: default
+title: Settings
+permalink: /settings/
+---
+
+'@
+[System.IO.File]::WriteAllText(
+    (Join-Path $OutputDirectory 'settings.md'),
+    $settingsFrontMatter + [System.IO.File]::ReadAllText($SettingsPath),
     [System.Text.UTF8Encoding]::new($false))
 
 $imagePaths = @()

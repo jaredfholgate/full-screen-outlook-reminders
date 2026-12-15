@@ -36,6 +36,8 @@ Open **Settings** from the Into Focus tray menu. Sign in to Outlook if prompted,
 
 The primary calendar is always included. By default, reminders appear one minute before a meeting on all screens and play a sound; the app starts with Windows. Automatic update checks and installation are off. Use the tray menu to pause or resume reminders, or **Demo reminder** in Settings to preview one.
 
+See the [settings reference](https://github.com/jaredfholgate/into-focus/blob/main/docs/settings.md) for all options and defaults.
+
 ## Privacy and sign-in
 
 Into Focus uses Outlook on the web to access your calendars. Organization policies and Conditional Access still apply, and changes to Outlook on the web may affect the app. Outlook sign-in data and app settings are stored locally; the Outlook access token is kept in memory only.

@@ -1,8 +1,9 @@
 # Publish Into Focus at `intofocus.app`
 
-The repository does not duplicate the README. `tools/Build-Pages.ps1` creates the
-Jekyll source from the current `README.md` and copies only images referenced by
-that file. Pull requests build and validate the site without publishing it.
+The repository does not duplicate the documentation. `tools/Build-Pages.ps1`
+creates the Jekyll source from `README.md` and `docs/settings.md`, and copies
+only images referenced by the README. Pull requests build and validate both
+pages without publishing them.
 
 The `GitHub Pages` workflow publishes on pushes to `main` and can also be run
 manually on `main`. It does not enable Pages, set the repository custom domain,
