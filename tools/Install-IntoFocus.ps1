@@ -175,28 +175,32 @@ function ConvertTo-WindowsCommandLine([string[]]$Arguments)
     }) -join ' ')
 }
 
-function Get-ProcessAncestors([int]$ProcessId)
+function Test-ProcessStartedByTaskScheduler([int]$ProcessId)
 {
-    $processIds = [System.Collections.Generic.HashSet[int]]::new()
     $current = $ProcessId
-    for ($depth = 0; $depth -lt 16 -and $null -ne $current; $depth++)
+    for ($depth = 0; $depth -lt 8; $depth++)
     {
-        if (-not $processIds.Add($current))
+        $process = Get-CimInstance Win32_Process `
+            -Filter "ProcessId=$current" -ErrorAction SilentlyContinue
+        if ($null -eq $process)
         {
             break
         }
-        $process = Get-CimInstance Win32_Process `
-            -Filter "ProcessId=$current" -ErrorAction SilentlyContinue
-        $current = if ($null -eq $process)
+        $parent = [int]$process.ParentProcessId
+        $scheduler = Get-CimInstance Win32_Service `
+            -Filter "ProcessId=$parent" -ErrorAction SilentlyContinue |
+            Where-Object Name -eq 'Schedule'
+        if ($null -ne $scheduler)
         {
-            $null
+            return $true
         }
-        else
+        if ($parent -eq $PID)
         {
-            [int]$process.ParentProcessId
+            return $false
         }
+        $current = $parent
     }
-    return $processIds
+    return $false
 }
 
 function Stop-ProcessTree([int]$ProcessId)
@@ -262,14 +266,9 @@ function Start-IndependentProcess(
             throw 'Task Scheduler did not start the independent application process.'
         }
         $startedProcess = Get-Process -Id $startedProcessId -ErrorAction Stop
-        $callerAncestors = Get-ProcessAncestors $PID
-        $startedAncestors = Get-ProcessAncestors $startedProcessId
-        foreach ($processId in $startedAncestors)
+        if (-not (Test-ProcessStartedByTaskScheduler $startedProcessId))
         {
-            if ($callerAncestors.Contains($processId))
-            {
-                throw 'The scheduled application process remained in the installer process tree.'
-            }
+            throw 'Task Scheduler did not own the independent application process.'
         }
         $folder.DeleteTask($taskName, 0)
         $registeredTask = $null
