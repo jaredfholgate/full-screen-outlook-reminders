@@ -2,7 +2,7 @@
 
 <img src="assets/branding/Into-Focus-Logo.png" alt="Into Focus calendar logo" width="720">
 
-Into Focus is a Windows tray app that turns Outlook meetings into full-screen reminders with a live countdown. It helps you notice upcoming meetings, join them on time, and transition out of focused work.
+Into Focus is a Windows tray app that turns Outlook meetings into full-screen reminders with a live countdown. It helps you notice upcoming meetings, join them on time, and transition out of focused work. The stronger visual interruption may be especially useful for neurodivergent people who miss standard notifications or lose track of time.
 
 ![Full-screen reminder with overlapping meetings](assets/screenshots/Reminder-Dark-Overlap.png)
 
