@@ -2,6 +2,8 @@ namespace FullScreenOutlookReminders.Core;
 
 public static class ReminderSoundPolicy
 {
+    public const string Default = "WindowsCalendarReminder";
+
     public static string[] Choices { get; } =
         [
             "BrightChime",
@@ -13,16 +15,18 @@ public static class ReminderSoundPolicy
         ];
 
     public static string Normalize(string? value) =>
-        value?.ToUpperInvariant() switch
-        {
-            "TWONOTECHIME" or "ASTERISK" => "TwoNoteChime",
-            "SOFTPULSE" or "BEEP" => "SoftPulse",
-            "WINDOWSCALENDARREMINDER" => "WindowsCalendarReminder",
-            "WINDOWSNEWEMAIL" => "WindowsNewEmail",
-            "CUSTOM" => "Custom",
-            "HAND" or "QUESTION" or "EXCLAMATION" or "BRIGHTCHIME" => "BrightChime",
-            _ => "BrightChime",
-        };
+        string.IsNullOrWhiteSpace(value)
+            ? Default
+            : value.ToUpperInvariant() switch
+            {
+                "TWONOTECHIME" or "ASTERISK" => "TwoNoteChime",
+                "SOFTPULSE" or "BEEP" => "SoftPulse",
+                "WINDOWSCALENDARREMINDER" => "WindowsCalendarReminder",
+                "WINDOWSNEWEMAIL" => "WindowsNewEmail",
+                "CUSTOM" => "Custom",
+                "HAND" or "QUESTION" or "EXCLAMATION" or "BRIGHTCHIME" => "BrightChime",
+                _ => "BrightChime",
+            };
 
     public static string DisplayName(string? value) =>
         Normalize(value) switch
@@ -32,7 +36,7 @@ public static class ReminderSoundPolicy
             "WindowsCalendarReminder" => "Windows calendar reminder",
             "WindowsNewEmail" => "Windows new email notification",
             "Custom" => "Custom WAV file",
-            _ => "Bright chime (default)",
+            _ => "Bright chime",
         };
 
     public static string? BundledAsset(string? value) =>

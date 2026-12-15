@@ -14,7 +14,7 @@ public sealed record AppSettings
     public bool AutomaticUpgrades { get; init; }
     public bool ShowOnAllScreens { get; init; } = true;
     public bool PlayReminderSound { get; init; } = true;
-    public string ReminderSound { get; init; } = "BrightChime";
+    public string ReminderSound { get; init; } = ReminderSoundPolicy.Default;
     public string? CustomReminderSoundName { get; init; }
     public bool PrivacyMode { get; init; }
     public DateTimeOffset? PauseUntil { get; init; }

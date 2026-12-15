@@ -544,7 +544,7 @@ public partial class App : System.Windows.Application
                     "--preview-windows-calendar-sound",
                     StringComparer.OrdinalIgnoreCase)
                     ? "WindowsCalendarReminder"
-                    : "BrightChime",
+                    : ReminderSoundPolicy.Default,
         });
         coordinator.ReportStatus("Synthetic visual preview.");
         coordinator.SetPreviewAccount(
