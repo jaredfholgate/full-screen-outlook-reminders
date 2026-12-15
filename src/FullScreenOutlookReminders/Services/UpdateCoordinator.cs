@@ -117,11 +117,13 @@ public sealed class UpdateCoordinator : IDisposable
                 Path.Combine(dataPath, "updates"),
                 cancellationToken);
             var noticeTarget = Path.Combine(installDirectory, GitHubUpdateClient.NoticeAsset);
+            var readmeTarget = Path.Combine(installDirectory, GitHubUpdateClient.ReadmeAsset);
             PublishStatus("Starting the verified update installer...");
             WindowsUpdateInstaller.LaunchStaged(
                 staged,
                 processPath,
-                noticeTarget);
+                noticeTarget,
+                readmeTarget);
             PublishStatus("Installing update and restarting...");
             return true;
         }
