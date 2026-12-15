@@ -142,14 +142,14 @@ public partial class App : System.Windows.Application
             ShowSettings,
             () => _ = coordinator.RefreshAsync(),
             () => _ = coordinator.SignInAsync(),
-            () => ShowDemo([]),
-            () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
+            () => (coordinator.HasCalendarData, coordinator.GetTrayEvents()),
             calendarEvent => PreviewReminder(calendarEvent),
             () => coordinator.PauseStatus,
             duration => _ = PauseRemindersAsync(duration),
             () => _ = ResumeRemindersAsync(),
             () => coordinator.Settings.ClockFormat,
             () => coordinator.Settings.PrivacyMode,
+            () => coordinator.Settings.TrayClickAction,
             ExitApplication);
         coordinator.PauseStateChanged += RefreshPauseState;
         coordinator.SettingsChanged += RefreshTimeDisplays;

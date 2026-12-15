@@ -19,6 +19,7 @@ public sealed class SettingsStoreTests
             IgnoreEventsWithoutMeetingLink = true,
             CalendarLookAheadHours = 72,
             UpcomingMeetingCount = 15,
+            TrayClickAction = TrayClickPolicy.ContextMenu,
             LeadSeconds = 30,
             LeadTimeInSeconds = true,
             SnoozeSeconds = 120,
@@ -130,6 +131,9 @@ public sealed class SettingsStoreTests
             Assert.Null(actual.CustomReminderSoundName);
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
+            Assert.Equal(
+                TrayClickPolicy.NextMeeting,
+                actual.TrayClickAction);
             Assert.Equal(
                 TimeFormatPolicy.TwentyFourHour,
                 actual.ClockFormat);

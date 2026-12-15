@@ -7,12 +7,15 @@ public static class UpcomingMeetingPolicy
         DateTimeOffset now,
         int limit = 10,
         bool ignoreEventsWithoutMeetingLink = false,
-        IReadOnlyCollection<string>? includedResponseStatuses = null)
+        IReadOnlyCollection<string>? includedResponseStatuses = null,
+        bool includeInProgress = false)
     {
         if (limit <= 0) return [];
         return events
             .Where(calendarEvent =>
-                calendarEvent.Start >= now &&
+                (includeInProgress
+                    ? calendarEvent.End > now
+                    : calendarEvent.Start > now) &&
                 calendarEvent.End > calendarEvent.Start &&
                 MeetingEligibility.IsEligible(
                     calendarEvent,

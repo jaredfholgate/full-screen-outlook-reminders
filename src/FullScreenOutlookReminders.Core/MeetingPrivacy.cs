@@ -11,7 +11,9 @@ public static class MeetingPrivacy
     public static string TrayLabel(
         CalendarEvent calendarEvent,
         bool privacyMode,
-        string? clockFormat = null) =>
+        string? clockFormat = null,
+        bool inProgress = false) =>
+        (inProgress ? "In progress · " : string.Empty) +
         $"{calendarEvent.Start.ToLocalTime():ddd} " +
         TimeFormatPolicy.FormatTime(
             calendarEvent.Start.ToLocalTime(),

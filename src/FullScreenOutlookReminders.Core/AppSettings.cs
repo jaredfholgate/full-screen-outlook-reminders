@@ -22,6 +22,7 @@ public sealed record AppSettings
     public bool IgnoreEventsWithoutMeetingLink { get; init; }
     public int CalendarLookAheadHours { get; init; } = 48;
     public int UpcomingMeetingCount { get; init; } = 10;
+    public string TrayClickAction { get; init; } = TrayClickPolicy.NextMeeting;
     public string Theme { get; init; } = "System";
     public string ClockFormat { get; init; } = TimeFormatPolicy.TwentyFourHour;
     public string[]? IncludedResponseStatuses { get; init; }
@@ -68,6 +69,7 @@ public sealed record AppSettings
                 settings?.UpcomingMeetingCount <= 0 ? 10 : settings?.UpcomingMeetingCount ?? 10,
                 1,
                 50),
+            TrayClickAction = TrayClickPolicy.Normalize(settings?.TrayClickAction),
             Theme = ThemePolicy.Normalize(settings?.Theme),
             ClockFormat = TimeFormatPolicy.Normalize(settings?.ClockFormat),
             IncludedResponseStatuses = ResponseStatusPolicy.Normalize(

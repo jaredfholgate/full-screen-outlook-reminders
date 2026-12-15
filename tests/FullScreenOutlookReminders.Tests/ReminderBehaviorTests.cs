@@ -111,6 +111,46 @@ public sealed class ReminderBehaviorTests
     }
 
     [Fact]
+    public void Upcoming_ExcludesCurrentWhileTrayModeRetainsItUntilEnd()
+    {
+        var current = Event("current", Now.AddMinutes(-5)) with
+        {
+            End = Now.AddMinutes(5),
+        };
+        var future = Event("future", Now.AddMinutes(10));
+
+        Assert.Same(
+            future,
+            Assert.Single(
+                UpcomingMeetingPolicy.GetUpcoming([current, future], Now)));
+        Assert.Equal(
+            [current, future],
+            UpcomingMeetingPolicy.GetUpcoming(
+                [current, future],
+                Now,
+                includeInProgress: true));
+        Assert.Empty(UpcomingMeetingPolicy.GetUpcoming(
+            [current with { End = Now }],
+            Now,
+            includeInProgress: true));
+    }
+
+    [Fact]
+    public void Upcoming_UsesStrictStartAndEndBoundaries()
+    {
+        var now = Event("now", Now);
+        var ended = Event("ended", Now.AddMinutes(-10)) with { End = Now };
+
+        Assert.Empty(UpcomingMeetingPolicy.GetUpcoming([now, ended], Now));
+        Assert.Same(
+            now,
+            Assert.Single(UpcomingMeetingPolicy.GetUpcoming(
+                [now, ended],
+                Now,
+                includeInProgress: true)));
+    }
+
+    [Fact]
     public void ReminderPolicy_FiltersInvalidOrMissingLinkOnlyWhenEnabled()
     {
         var withoutLink = Event("meeting", Now.AddSeconds(30));

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using System.IO;
 using FullScreenOutlookReminders.Core;
 using FullScreenOutlookReminders.Services;
@@ -22,6 +23,8 @@ public partial class MainWindow : Window
     private bool loadingSnoozeUnit;
     private bool snoozeUnitWasSeconds;
     private string? customSoundName;
+    private DispatcherTimer? validationClearTimer;
+    private int validationRevision;
 
     public MainWindow(
         CalendarReminderCoordinator coordinator,
@@ -69,6 +72,13 @@ public partial class MainWindow : Window
             CultureInfo.InvariantCulture);
         UpcomingCountTextBox.Text = coordinator.Settings.UpcomingMeetingCount.ToString(
             CultureInfo.InvariantCulture);
+        TrayClickActionComboBox.SelectedIndex = Math.Max(
+            0,
+            TrayClickPolicy.Choices
+                .Select(choice => choice.Value)
+                .ToList()
+                .IndexOf(TrayClickPolicy.Normalize(
+                    coordinator.Settings.TrayClickAction)));
         StartWithWindowsCheckBox.IsChecked = coordinator.Settings.StartWithWindows;
         AllScreensCheckBox.IsChecked = coordinator.Settings.ShowOnAllScreens;
         IgnoreWithoutLinkCheckBox.IsChecked =
@@ -162,7 +172,7 @@ public partial class MainWindow : Window
 
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
-        ValidationBorder.Visibility = Visibility.Collapsed;
+        HideValidation();
         var automaticChecksWasEnabled = coordinator.Settings.AutomaticUpdateChecks;
         var automaticUpgradesWasEnabled = coordinator.Settings.AutomaticUpgrades;
         var inSeconds = LeadUnitComboBox.SelectedIndex == 1;
@@ -252,6 +262,9 @@ public partial class MainWindow : Window
                 CustomReminderSoundName = customSoundName,
                 CalendarLookAheadHours = lookAheadHours,
                 UpcomingMeetingCount = upcomingCount,
+                TrayClickAction =
+                    TrayClickPolicy.Choices[
+                        Math.Max(0, TrayClickActionComboBox.SelectedIndex)].Value,
                 IncludedResponseStatuses = includedResponseStatuses,
                 SelectedCalendarIds = SelectedCalendarIds(),
                 Theme = ThemeComboBox.SelectedIndex switch
@@ -302,7 +315,7 @@ public partial class MainWindow : Window
             ? leadSeconds.ToString(CultureInfo.InvariantCulture)
             : (leadSeconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
         leadUnitWasSeconds = inSeconds;
-        ValidationBorder.Visibility = Visibility.Collapsed;
+        HideValidation();
     }
 
     private void SnoozeUnitComboBox_SelectionChanged(
@@ -329,11 +342,14 @@ public partial class MainWindow : Window
             ? seconds.ToString(CultureInfo.InvariantCulture)
             : (seconds / 60m).ToString("0.###", CultureInfo.InvariantCulture);
         snoozeUnitWasSeconds = inSeconds;
-        ValidationBorder.Visibility = Visibility.Collapsed;
+        HideValidation();
     }
 
     private void ShowValidation(bool success, string text)
     {
+        var revision = ++validationRevision;
+        validationClearTimer?.Stop();
+        validationClearTimer = null;
         ValidationBorder.SetResourceReference(
             Border.BackgroundProperty,
             success ? "SuccessBackgroundBrush" : "ErrorBackgroundBrush");
@@ -345,6 +361,36 @@ public partial class MainWindow : Window
             success ? "SuccessForegroundBrush" : "ErrorForegroundBrush");
         ValidationText.Text = text;
         ValidationBorder.Visibility = Visibility.Visible;
+        if (!success) return;
+
+        var timer = new DispatcherTimer
+        {
+            Interval = TransientStatusPolicy.ClearAfter,
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!ReferenceEquals(validationClearTimer, timer) ||
+                !TransientStatusPolicy.ShouldClear(
+                    success,
+                    revision,
+                    validationRevision))
+            {
+                return;
+            }
+            validationClearTimer = null;
+            ValidationBorder.Visibility = Visibility.Collapsed;
+        };
+        validationClearTimer = timer;
+        timer.Start();
+    }
+
+    private void HideValidation()
+    {
+        validationRevision++;
+        validationClearTimer?.Stop();
+        validationClearTimer = null;
+        ValidationBorder.Visibility = Visibility.Collapsed;
     }
 
     private string[] SelectedResponseStatuses()

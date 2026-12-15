@@ -111,6 +111,30 @@ public sealed class TimeFormatTests
     }
 
     [Fact]
+    public void InProgressTrayLabelIsAccessibleAndPrivacySafe()
+    {
+        var meeting = new CalendarEvent(
+            "meeting",
+            "Confidential review",
+            DateTimeOffset.Now,
+            DateTimeOffset.Now.AddMinutes(30),
+            false,
+            false,
+            "Accepted",
+            null,
+            null,
+            null);
+
+        var label = MeetingPrivacy.TrayLabel(
+            meeting,
+            privacyMode: true,
+            inProgress: true);
+
+        Assert.StartsWith("In progress", label);
+        Assert.DoesNotContain("Confidential", label);
+    }
+
+    [Fact]
     public void PauseStatusUsesSelectedFormat()
     {
         var now = DateTimeOffset.Now;
