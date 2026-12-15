@@ -46,32 +46,40 @@ public sealed partial class GitHubUpdateClient
     private const long MaxDocumentationBytes = 1024 * 1024;
     private const string RepositoryPath = "/jaredfholgate/into-focus";
     private static readonly Uri Repository =
-        new("https://api.github.com/repos/jaredfholgate/into-focus");
+        new("https://github.com/jaredfholgate/into-focus");
     private static readonly Uri LatestRelease =
-        new("https://api.github.com/repos/jaredfholgate/into-focus/releases/latest");
+        new("https://github.com/jaredfholgate/into-focus/releases/latest");
     private readonly HttpClient http;
+    private readonly HttpClient discoveryHttp;
 
-    public GitHubUpdateClient(HttpClient http) => this.http = http;
+    public GitHubUpdateClient(
+        HttpClient http,
+        HttpClient? discoveryHttp = null)
+    {
+        this.http = http;
+        this.discoveryHttp = discoveryHttp ?? http;
+    }
 
     public async Task<UpdateCheckResult> CheckAsync(
         Version currentVersion,
         CancellationToken cancellationToken = default)
     {
-        using var request = NewRequest(LatestRelease);
-        using var response = await http.SendAsync(request, cancellationToken);
+        using var request = NewWebRequest(LatestRelease);
+        using var response = await discoveryHttp.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             await VerifyRepositoryAsync(cancellationToken);
             return new UpdateCheckResult(null, null);
         }
-        EnsureSuccess(response, "GitHub's latest-release check");
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        var latestVersion = ParseVersionFromJson(json);
+        var redirect = RedirectTarget(response, request.RequestUri!);
+        var tag = ParseLatestReleaseTag(redirect);
+        var availableVersion = ParseVersion(tag);
         return new UpdateCheckResult(
-            latestVersion,
-            Normalize(latestVersion) > Normalize(currentVersion)
-                ? Parse(json, currentVersion)
-                : null);
+            availableVersion,
+            ForReleaseTag(tag, currentVersion));
     }
 
     public async Task<StagedUpdate> StageAsync(
@@ -170,6 +178,30 @@ public sealed partial class GitHubUpdateClient
             RequireAsset(assets, ChecksumAsset),
             archive,
             archiveChecksums);
+    }
+
+    public static AvailableUpdate? ForReleaseTag(
+        string tag,
+        Version currentVersion,
+        Architecture? osArchitecture = null)
+    {
+        ValidateReleaseTag(tag);
+        var availableVersion = ParseVersion(tag);
+        if (Normalize(availableVersion) <= Normalize(currentVersion)) return null;
+        var releaseRoot =
+            $"https://github.com{RepositoryPath}/releases";
+        var archiveName = UpdateArchitecture.ArchiveAsset(osArchitecture);
+        var archiveChecksumsName =
+            UpdateArchitecture.ChecksumAsset(osArchitecture);
+        return new AvailableUpdate(
+            availableVersion,
+            tag,
+            new Uri($"{releaseRoot}/tag/{tag}"),
+            ReleaseDownload(tag, ExecutableAsset),
+            ReleaseDownload(tag, NoticeAsset),
+            ReleaseDownload(tag, ChecksumAsset),
+            ReleaseDownload(tag, archiveName),
+            ReleaseDownload(tag, archiveChecksumsName));
     }
 
     public static IReadOnlyDictionary<string, string> ParseChecksums(string manifest)
@@ -396,23 +428,95 @@ public sealed partial class GitHubUpdateClient
 
     private async Task VerifyRepositoryAsync(CancellationToken cancellationToken)
     {
-        using var request = NewRequest(Repository);
-        using var response = await http.SendAsync(request, cancellationToken);
+        using var request = NewWebRequest(Repository);
+        using var response = await discoveryHttp.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new HttpRequestException(
-                "The GitHub update repository is missing or inaccessible.");
+                "The GitHub update repository is missing or inaccessible.",
+                null,
+                response.StatusCode);
         }
-        EnsureSuccess(response, "GitHub repository lookup");
+        EnsureSuccess(response, "GitHub repository page check");
     }
 
-    private static HttpRequestMessage NewRequest(Uri uri)
+    private static Uri RedirectTarget(
+        HttpResponseMessage response,
+        Uri requested)
+    {
+        var status = (int)response.StatusCode;
+        if (status is >= 300 and <= 399)
+        {
+            if (response.Headers.Location is not { } location)
+                throw new InvalidDataException(
+                    "GitHub's latest-release redirect is missing a location.");
+            return new Uri(requested, location);
+        }
+        if (response.IsSuccessStatusCode)
+        {
+            return response.RequestMessage?.RequestUri ??
+                throw new InvalidDataException(
+                    "GitHub's latest-release response has no final URL.");
+        }
+        EnsureSuccess(response, "GitHub's latest-release check");
+        throw new InvalidDataException(
+            "GitHub's latest-release response was not usable.");
+    }
+
+    private static HttpRequestMessage NewWebRequest(Uri uri)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("IntoFocus", "1"));
         return request;
     }
+
+    private static string ParseLatestReleaseTag(Uri location)
+    {
+        if (location.Scheme != Uri.UriSchemeHttps ||
+            !string.Equals(
+                location.Host,
+                "github.com",
+                StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrEmpty(location.UserInfo) ||
+            !location.IsDefaultPort ||
+            !string.IsNullOrEmpty(location.Query) ||
+            !string.IsNullOrEmpty(location.Fragment))
+        {
+            throw new InvalidDataException(
+                "GitHub's latest-release redirect is not trusted.");
+        }
+        var prefix = $"{RepositoryPath}/releases/tag/";
+        if (!location.AbsolutePath.StartsWith(
+                prefix,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "GitHub's latest-release redirect has an unexpected path.");
+        }
+        var tag = Uri.UnescapeDataString(location.AbsolutePath[prefix.Length..]);
+        ValidateReleaseTag(tag);
+        return tag;
+    }
+
+    private static void ValidateReleaseTag(string tag)
+    {
+        if (!Regex.IsMatch(
+                tag,
+                @"^v[0-9]+\.[0-9]+\.[0-9]+$",
+                RegexOptions.CultureInvariant))
+        {
+            throw new InvalidDataException(
+                $"Release tag '{tag}' is not a supported version.");
+        }
+        ParseVersion(tag);
+    }
+
+    private static Uri ReleaseDownload(string tag, string assetName) =>
+        new(
+            $"https://github.com{RepositoryPath}/releases/download/{tag}/{assetName}");
 
     private static Version ParseVersion(string tag)
     {
