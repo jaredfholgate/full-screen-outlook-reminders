@@ -6,7 +6,7 @@
 
 ![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
 
-With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link dismisses every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze**, **Pause**, and **Dismiss** remain available, and overlapping meetings can be selected from the reminder.
+With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link closes every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze** and **Pause** remain available, with **Close** for manual previews and **Dismiss** for scheduled reminders, and overlapping meetings can be selected from the reminder.
 
 The app is independent and unofficial. Although the author works for Microsoft, this app is not a Microsoft product and is not affiliated with, endorsed by, or supported by Microsoft.
 
@@ -51,7 +51,7 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 
 The **Account** section identifies the authenticated Outlook account by display name and email when Outlook provides it. **Sign in or retry** and **Switch account** clear stale account identity, and an unavailable profile is shown explicitly rather than inferred from Windows or a calendar name. The separate **Calendar sync** section contains refresh status, look-ahead, calendar choices, and **Refresh now**.
 
-**Pause all reminders** holds every automatic reminder for 15 minutes, 30 minutes, one hour, or until resumed, and the global pause is persisted. The tray menu always exposes **Pause all reminders** or **Resume all reminders**, even with no loaded calendar items. Manual meeting previews remain available while paused and do not clear the pause. Escape or **Dismiss** closes every screen. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
+**Pause all reminders** holds every automatic reminder for 15 minutes, 30 minutes, one hour, or until resumed, and the global pause is persisted. The tray menu always exposes **Pause all reminders** or **Resume all reminders**, even with no loaded calendar items. Manual meeting previews remain available while paused and do not clear the pause. Escape and the bottom action close every screen: manual previews say **Close** and do not mark the event as shown, while scheduled reminders say **Dismiss** and retain their normal shown-event suppression. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
 
 ## Authentication and privacy
 

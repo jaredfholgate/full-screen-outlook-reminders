@@ -205,10 +205,12 @@ public partial class App : System.Windows.Application
                 : coordinator?.GetOverlappingEvents(calendarEvent),
             privacyMode: coordinator?.Settings.PrivacyMode ?? false,
             isPaused: coordinator?.IsPaused ?? false,
-            clockFormat: coordinator?.Settings.ClockFormat);
+            clockFormat: coordinator?.Settings.ClockFormat,
+            isManualPreview: isManualPreview);
         activeReminder = group;
         activeReminderIsManual = isManualPreview;
-        if (!isManualPreview && coordinator is not null)
+        if (ReminderClosePolicy.ShouldMarkShown(isManualPreview) &&
+            coordinator is not null)
             _ = coordinator.MarkReminderShownAsync(calendarEvent);
         group.JoinRequested += OpenJoinLink;
         group.OpenOutlookRequested += OpenOutlookLink;
@@ -444,7 +446,8 @@ public partial class App : System.Windows.Application
             privacyMode: args.Contains("--demo-privacy", StringComparer.OrdinalIgnoreCase) ||
                          (coordinator?.Settings.PrivacyMode ?? false),
             isPaused: args.Contains("--demo-paused", StringComparer.OrdinalIgnoreCase) ||
-                      (coordinator?.IsPaused ?? false));
+                      (coordinator?.IsPaused ?? false),
+            isManualPreview: true);
         group.JoinRequested += OpenJoinLink;
         var probeOpenOutlook = args.Contains(
             "--demo-open-outlook-probe",
