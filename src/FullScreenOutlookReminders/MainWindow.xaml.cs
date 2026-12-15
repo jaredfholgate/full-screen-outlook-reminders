@@ -82,6 +82,10 @@ public partial class MainWindow : Window
         ReminderSoundComboBox.SelectedIndex = Array.IndexOf(
             ReminderSoundPolicy.Choices,
             ReminderSoundPolicy.Normalize(coordinator.Settings.ReminderSound));
+        WindowsCalendarReminderSoundComboBoxItem.IsEnabled =
+            soundPlayer.UnavailableReason("WindowsCalendarReminder") is null;
+        WindowsNewEmailSoundComboBoxItem.IsEnabled =
+            soundPlayer.UnavailableReason("WindowsNewEmail") is null;
         UpdateSoundControls();
         ThemeComboBox.SelectedIndex =
             ThemePolicy.Normalize(coordinator.Settings.Theme) switch
@@ -139,6 +143,16 @@ public partial class MainWindow : Window
             .Y;
         SettingsScroller.ScrollToVerticalOffset(
             SettingsScroller.VerticalOffset + Math.Max(0, offset - 180));
+    }
+
+    internal void ScrollSettingsToCalendar()
+    {
+        var offset = CalendarSection
+            .TransformToAncestor(SettingsScroller)
+            .Transform(new System.Windows.Point(0, 0))
+            .Y;
+        SettingsScroller.ScrollToVerticalOffset(
+            SettingsScroller.VerticalOffset + Math.Max(0, offset - 24));
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
@@ -202,11 +216,11 @@ public partial class MainWindow : Window
             ShowValidation(false, "Select at least one meeting response type.");
             return;
         }
-        if (ReminderSoundPolicy.Choices[
-                Math.Max(0, ReminderSoundComboBox.SelectedIndex)] == "Custom" &&
-            !soundPlayer.HasCustomFile)
+        var selectedSound = ReminderSoundPolicy.Choices[
+            Math.Max(0, ReminderSoundComboBox.SelectedIndex)];
+        if (soundPlayer.UnavailableReason(selectedSound) is { } unavailableSound)
         {
-            ShowValidation(false, "Choose a valid custom WAV file before saving.");
+            ShowValidation(false, unavailableSound);
             return;
         }
 
@@ -229,8 +243,7 @@ public partial class MainWindow : Window
                 AutomaticUpdateChecks = AutomaticUpdateCheckBox.IsChecked == true,
                 AutomaticUpgrades = AutomaticUpgradeCheckBox.IsChecked == true,
                 PlayReminderSound = PlayReminderSoundCheckBox.IsChecked == true,
-                ReminderSound = ReminderSoundPolicy.Choices[
-                    Math.Max(0, ReminderSoundComboBox.SelectedIndex)],
+                ReminderSound = selectedSound,
                 CustomReminderSoundName = customSoundName,
                 CalendarLookAheadHours = lookAheadHours,
                 UpcomingMeetingCount = upcomingCount,
@@ -313,11 +326,14 @@ public partial class MainWindow : Window
 
     private void ShowValidation(bool success, string text)
     {
-        ValidationBorder.Background = (System.Windows.Media.Brush)FindResource(
+        ValidationBorder.SetResourceReference(
+            Border.BackgroundProperty,
             success ? "SuccessBackgroundBrush" : "ErrorBackgroundBrush");
-        ValidationBorder.BorderBrush = (System.Windows.Media.Brush)FindResource(
+        ValidationBorder.SetResourceReference(
+            Border.BorderBrushProperty,
             success ? "SuccessBorderBrush" : "ErrorBorderBrush");
-        ValidationText.Foreground = (System.Windows.Media.Brush)FindResource(
+        ValidationText.SetResourceReference(
+            TextBlock.ForegroundProperty,
             success ? "SuccessForegroundBrush" : "ErrorForegroundBrush");
         ValidationText.Text = text;
         ValidationBorder.Visibility = Visibility.Visible;
@@ -351,51 +367,97 @@ public partial class MainWindow : Window
         CalendarChoices.Children.Clear();
         if (calendars.Count == 0)
         {
-            CalendarChoices.Children.Add(new TextBlock
+            var emptyState = new TextBlock
             {
                 Text = "Calendar choices are not loaded yet. Sign in or refresh to retry.",
-                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
                 TextWrapping = TextWrapping.Wrap,
-            });
+            };
+            emptyState.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                "MutedBrush");
+            CalendarChoices.Children.Add(emptyState);
         }
         else
         {
             var primary = calendars.FirstOrDefault(calendar => calendar.IsDefault);
-            CalendarChoices.Children.Add(new TextBlock
+            var primaryCalendar = new TextBlock
             {
                 Text = primary is null
                     ? "Primary calendar (always included)"
                     : $"{primary.Name} (primary, always included)",
-                Foreground = (System.Windows.Media.Brush)FindResource("ForegroundBrush"),
                 Margin = new Thickness(0, 0, 0, 6),
-            });
+            };
+            primaryCalendar.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                "ForegroundBrush");
+            CalendarChoices.Children.Add(primaryCalendar);
             foreach (var calendar in calendars.Where(calendar => !calendar.IsDefault))
             {
-                CalendarChoices.Children.Add(new System.Windows.Controls.CheckBox
+                var checkBox = new System.Windows.Controls.CheckBox
                 {
                     Content = string.IsNullOrWhiteSpace(calendar.Owner)
                         ? calendar.Name
                         : $"{calendar.Name} ({calendar.Owner})",
                     Tag = calendar.Id,
                     IsChecked = currentSelection.Contains(calendar.Id),
-                    Foreground = (System.Windows.Media.Brush)FindResource("ForegroundBrush"),
                     Margin = new Thickness(0, 4, 0, 0),
-                });
+                };
+                checkBox.SetResourceReference(
+                    System.Windows.Controls.Control.ForegroundProperty,
+                    "ForegroundBrush");
+                CalendarChoices.Children.Add(checkBox);
             }
         }
         var listedIds = calendars.Select(calendar => calendar.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var missing in currentSelection.Where(id => !listedIds.Contains(id)))
         {
-            CalendarChoices.Children.Add(new System.Windows.Controls.CheckBox
+            var unavailable = new System.Windows.Controls.CheckBox
             {
                 Content = $"Unavailable calendar ({missing[..Math.Min(12, missing.Length)]}...)",
                 Tag = missing,
                 IsChecked = true,
-                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
                 Margin = new Thickness(0, 4, 0, 0),
                 ToolTip = "This saved calendar could not be listed. Uncheck it to stop trying to sync it.",
-            });
+            };
+            unavailable.SetResourceReference(
+                System.Windows.Controls.Control.ForegroundProperty,
+                "MutedBrush");
+            CalendarChoices.Children.Add(unavailable);
         }
+    }
+
+    internal bool CalendarChoiceBrushesMatchTheme()
+    {
+        var foreground = (System.Windows.Media.SolidColorBrush)
+            FindResource("ForegroundBrush");
+        var muted = (System.Windows.Media.SolidColorBrush)
+            FindResource("MutedBrush");
+        foreach (var child in CalendarChoices.Children)
+        {
+            var expected = child switch
+            {
+                System.Windows.Controls.TextBlock text
+                    when text.Text.StartsWith("Calendar choices", StringComparison.Ordinal)
+                    => muted.Color,
+                System.Windows.Controls.CheckBox checkBox
+                    when checkBox.Content?.ToString()?
+                        .StartsWith("Unavailable calendar", StringComparison.Ordinal) == true
+                    => muted.Color,
+                _ => foreground.Color,
+            };
+            var actual = child switch
+            {
+                System.Windows.Controls.TextBlock text
+                    when text.Foreground is System.Windows.Media.SolidColorBrush brush
+                    => (System.Windows.Media.Color?)brush.Color,
+                System.Windows.Controls.CheckBox checkBox
+                    when checkBox.Foreground is System.Windows.Media.SolidColorBrush brush
+                    => (System.Windows.Media.Color?)brush.Color,
+                _ => null,
+            };
+            if (actual != expected) return false;
+        }
+        return true;
     }
 
     private string[] SelectedCalendarIds() =>
@@ -459,20 +521,40 @@ public partial class MainWindow : Window
         var customSelected =
             ReminderSoundPolicy.Choices[Math.Max(0, ReminderSoundComboBox.SelectedIndex)] ==
             "Custom";
+        var selectedSound =
+            ReminderSoundPolicy.Choices[Math.Max(0, ReminderSoundComboBox.SelectedIndex)];
+        var unavailableSound = soundPlayer.UnavailableReason(selectedSound);
         ReminderSoundComboBox.IsEnabled = enabled;
-        PreviewSoundButton.IsEnabled = enabled &&
-            (!customSelected || soundPlayer.HasCustomFile);
+        PreviewSoundButton.IsEnabled = enabled && unavailableSound is null;
         ChooseCustomSoundButton.IsEnabled = enabled;
         ChooseCustomSoundButton.Visibility = customSelected
             ? Visibility.Visible
             : Visibility.Collapsed;
-        CustomSoundStatusText.Visibility = customSelected
+        CustomSoundStatusText.Visibility =
+            customSelected || unavailableSound is not null ||
+            ReminderSoundPolicy.WindowsEventName(selectedSound) is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (!customSelected) return;
-        CustomSoundStatusText.Text = customSoundName is null
-            ? "Choose a 16-bit PCM WAV file, 8-48 kHz, up to 5 MB and 30 seconds."
-            : $"{customSoundName} — stored by Into Focus for future reminders.";
+        if (customSelected)
+        {
+            CustomSoundStatusText.Text = customSoundName is null
+                ? "Choose a 16-bit PCM WAV file, 8-48 kHz, up to 5 MB and 30 seconds."
+                : $"{customSoundName} — stored by Into Focus for future reminders.";
+            return;
+        }
+        if (unavailableSound is not null)
+        {
+            CustomSoundStatusText.Text = unavailableSound;
+            return;
+        }
+        CustomSoundStatusText.Text = selectedSound switch
+        {
+            "WindowsCalendarReminder" =>
+                "Uses the Calendar reminder sound from your current Windows sound scheme, which may differ from Outlook's custom reminder sound.",
+            "WindowsNewEmail" =>
+                "Uses the New email notification sound from your current Windows sound scheme, not a copied Outlook sound.",
+            _ => string.Empty,
+        };
     }
 
     private void ReminderSoundComboBox_SelectionChanged(

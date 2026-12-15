@@ -25,6 +25,7 @@ public partial class ReminderWindow : Window
     private readonly TimeSpan? autoDismiss;
     private readonly DateTimeOffset openedAt = DateTimeOffset.UtcNow;
     private CalendarEvent calendarEvent;
+    private bool isPaused;
 
     public ReminderWindow(
         CalendarEvent calendarEvent,
@@ -64,6 +65,7 @@ public partial class ReminderWindow : Window
         bool isPaused)
     {
         calendarEvent = selected;
+        this.isPaused = isPaused;
         var showDetails = !privacyMode || privacyRevealed;
         SubjectText.Text = MeetingPrivacy.Subject(
             selected,
@@ -118,8 +120,9 @@ public partial class ReminderWindow : Window
             peers.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         RevealButton.Visibility =
             privacyMode && !privacyRevealed ? Visibility.Visible : Visibility.Collapsed;
-        ResumeButton.Visibility = isPaused ? Visibility.Visible : Visibility.Collapsed;
-        PauseButton.Visibility = isPaused ? Visibility.Collapsed : Visibility.Visible;
+        PauseResumeButton.Content = isPaused
+            ? "Resume all reminders"
+            : "Pause all reminders";
         Icon = isPaused
             ? AppIconProvider.PausedWindowIcon
             : AppIconProvider.NormalWindowIcon;
@@ -188,14 +191,17 @@ public partial class ReminderWindow : Window
     private void Reveal_Click(object sender, RoutedEventArgs e) =>
         RevealRequested?.Invoke();
 
-    private void Pause_Click(object sender, RoutedEventArgs e)
+    private void PauseResume_Click(object sender, RoutedEventArgs e)
     {
+        if (isPaused)
+        {
+            ResumeRequested?.Invoke();
+            return;
+        }
         var menu = new System.Windows.Controls.ContextMenu();
-        menu.Items.Add(PauseMenuItem("15 minutes", TimeSpan.FromMinutes(15)));
-        menu.Items.Add(PauseMenuItem("30 minutes", TimeSpan.FromMinutes(30)));
-        menu.Items.Add(PauseMenuItem("1 hour", TimeSpan.FromHours(1)));
-        menu.Items.Add(PauseMenuItem("Until I resume", null));
-        menu.PlacementTarget = PauseButton;
+        foreach (var choice in PausePolicy.Choices)
+            menu.Items.Add(PauseMenuItem(choice.Label, choice.Duration));
+        menu.PlacementTarget = PauseResumeButton;
         menu.IsOpen = true;
     }
 
@@ -205,9 +211,6 @@ public partial class ReminderWindow : Window
         item.Click += (_, _) => PauseRequested?.Invoke(duration);
         return item;
     }
-
-    private void Resume_Click(object sender, RoutedEventArgs e) =>
-        ResumeRequested?.Invoke();
 
     private void Dismiss_Click(object sender, RoutedEventArgs e) => RequestDismiss();
 

@@ -68,6 +68,13 @@ public sealed class CalendarReminderCoordinator : IDisposable
     internal void SetPreviewAccount(OutlookAccountInfo account) =>
         SetAccount(account);
 
+    internal void SetPreviewCalendars(
+        IReadOnlyList<OutlookCalendarInfo> calendars)
+    {
+        AvailableCalendars = calendars;
+        CalendarsChanged?.Invoke(calendars);
+    }
+
     public async Task InitializeAsync()
     {
         Settings = await settingsStore.LoadAsync();
@@ -312,11 +319,6 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 Settings.IncludedResponseStatuses);
             foreach (var calendarEvent in due)
             {
-                await markerStore.MarkAsync(
-                    ReminderPolicy.EventKey(calendarEvent),
-                    calendarEvent.Start,
-                    calendarEvent.End + TimeSpan.FromMinutes(5),
-                    cancellationToken);
                 await dispatcher.InvokeAsync(() => ReminderReady?.Invoke(calendarEvent));
             }
             foreach (var (key, value) in snoozed.ToArray())
@@ -347,6 +349,24 @@ public sealed class CalendarReminderCoordinator : IDisposable
         finally
         {
             evaluating = false;
+        }
+    }
+
+    public async Task MarkReminderShownAsync(CalendarEvent calendarEvent)
+    {
+        try
+        {
+            await markerStore.MarkAsync(
+                ReminderPolicy.EventKey(calendarEvent),
+                calendarEvent.Start,
+                calendarEvent.End + TimeSpan.FromMinutes(5));
+        }
+        catch (Exception ex) when (
+            ex is System.IO.IOException or
+            UnauthorizedAccessException or
+            System.Text.Json.JsonException)
+        {
+            ReportStatus($"Reminder marker could not be saved: {ex.Message}");
         }
     }
 

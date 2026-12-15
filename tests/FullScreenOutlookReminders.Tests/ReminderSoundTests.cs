@@ -59,12 +59,74 @@ public sealed class ReminderSoundTests
     [InlineData("Beep", "SoftPulse")]
     [InlineData("Hand", "BrightChime")]
     [InlineData("Question", "BrightChime")]
+    [InlineData("WindowsCalendarReminder", "WindowsCalendarReminder")]
+    [InlineData("WindowsNewEmail", "WindowsNewEmail")]
     [InlineData("Custom", "Custom")]
     [InlineData("unknown", "BrightChime")]
     public void LegacySoundNames_MigrateToBundledChoices(
         string previous,
         string expected) =>
         Assert.Equal(expected, ReminderSoundPolicy.Normalize(previous));
+
+    [Theory]
+    [InlineData(
+        "WindowsCalendarReminder",
+        "Notification.Reminder",
+        "Windows calendar reminder")]
+    [InlineData(
+        "WindowsNewEmail",
+        "Notification.Mail",
+        "Windows new email notification")]
+    public void WindowsSoundChoicesUseRegisteredSystemEvents(
+        string choice,
+        string eventName,
+        string displayName)
+    {
+        Assert.Equal(eventName, ReminderSoundPolicy.WindowsEventName(choice));
+        Assert.Equal(displayName, ReminderSoundPolicy.DisplayName(choice));
+    }
+
+    [Fact]
+    public void SystemSoundResolutionAcceptsAvailableWav()
+    {
+        var result = SystemSoundPolicy.Resolve(
+            "WindowsCalendarReminder",
+            " \"C:\\Windows\\Media\\calendar.wav\" ",
+            path => path.EndsWith(
+                "calendar.wav",
+                StringComparison.OrdinalIgnoreCase));
+
+        Assert.True(result.IsAvailable);
+        Assert.Equal(@"C:\Windows\Media\calendar.wav", result.FilePath);
+        Assert.Null(result.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SystemSoundResolutionReportsMissingRegistration(string? path)
+    {
+        var result = SystemSoundPolicy.Resolve(
+            "WindowsCalendarReminder",
+            path,
+            _ => true);
+
+        Assert.False(result.IsAvailable);
+        Assert.Contains("not configured", result.UnavailableReason);
+    }
+
+    [Fact]
+    public void SystemSoundResolutionRejectsUnavailableFile()
+    {
+        var result = SystemSoundPolicy.Resolve(
+            "WindowsNewEmail",
+            @"C:\Windows\Media\missing.wav",
+            _ => false);
+
+        Assert.False(result.IsAvailable);
+        Assert.Contains("unavailable", result.UnavailableReason);
+    }
 
     private static byte[] PcmWave(
         double seconds,

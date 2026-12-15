@@ -30,6 +30,9 @@ public sealed class SettingsStoreTests
             ReminderSound = "Asterisk",
             CustomReminderSoundName = "focus-chime.wav",
             PrivacyMode = true,
+            PauseUntil = DateTimeOffset.Parse(
+                "2026-07-14T15:30:00Z",
+                System.Globalization.CultureInfo.InvariantCulture),
         });
         try
         {

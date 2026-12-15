@@ -215,6 +215,10 @@
                                 <ComboBoxItem Content="Bright chime (default)"/>
                                 <ComboBoxItem Content="Two-note chime"/>
                                 <ComboBoxItem Content="Soft pulse"/>
+                                <ComboBoxItem x:Name="WindowsCalendarReminderSoundComboBoxItem"
+                                              Content="Windows calendar reminder"/>
+                                <ComboBoxItem x:Name="WindowsNewEmailSoundComboBoxItem"
+                                              Content="Windows new email notification"/>
                                 <ComboBoxItem Content="Custom WAV file"/>
                             </ComboBox>
                             <Button Grid.Column="1"
@@ -262,7 +266,8 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource SectionBorderStyle}">
+                <Border x:Name="CalendarSection"
+                        Style="{StaticResource SectionBorderStyle}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionHeadingStyle}"
                                    Text="Calendar sync"/>

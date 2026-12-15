@@ -17,6 +17,7 @@ public sealed class TrayController : IDisposable
     private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming;
     private readonly Action<CalendarEvent> preview;
     private readonly Func<string?> pauseStatus;
+    private readonly Action<TimeSpan?> pause;
     private readonly Action resume;
     private readonly Func<bool> privacyMode;
     private readonly Action exit;
@@ -29,6 +30,7 @@ public sealed class TrayController : IDisposable
         Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> upcoming,
         Action<CalendarEvent> preview,
         Func<string?> pauseStatus,
+        Action<TimeSpan?> pause,
         Action resume,
         Func<bool> privacyMode,
         Action exit)
@@ -40,6 +42,7 @@ public sealed class TrayController : IDisposable
         this.upcoming = upcoming;
         this.preview = preview;
         this.pauseStatus = pauseStatus;
+        this.pause = pause;
         this.resume = resume;
         this.privacyMode = privacyMode;
         this.exit = exit;
@@ -100,7 +103,20 @@ public sealed class TrayController : IDisposable
         if (pauseStatus() is { } paused)
         {
             menu.Items.Add(new ToolStripMenuItem(paused) { Enabled = false });
-            menu.Items.Add("Resume reminders", null, (_, _) => resume());
+            menu.Items.Add("Resume all reminders", null, (_, _) => resume());
+            menu.Items.Add(new ToolStripSeparator());
+        }
+        else
+        {
+            var pauseMenu = new ToolStripMenuItem("Pause all reminders");
+            foreach (var choice in PausePolicy.Choices)
+            {
+                pauseMenu.DropDownItems.Add(
+                    choice.Label,
+                    null,
+                    (_, _) => pause(choice.Duration));
+            }
+            menu.Items.Add(pauseMenu);
             menu.Items.Add(new ToolStripSeparator());
         }
         menu.Items.Add("Open settings", null, (_, _) => showSettings());

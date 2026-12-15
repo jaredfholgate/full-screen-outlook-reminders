@@ -3,13 +3,22 @@ namespace FullScreenOutlookReminders.Core;
 public static class ReminderSoundPolicy
 {
     public static string[] Choices { get; } =
-        ["BrightChime", "TwoNoteChime", "SoftPulse", "Custom"];
+        [
+            "BrightChime",
+            "TwoNoteChime",
+            "SoftPulse",
+            "WindowsCalendarReminder",
+            "WindowsNewEmail",
+            "Custom",
+        ];
 
     public static string Normalize(string? value) =>
         value?.ToUpperInvariant() switch
         {
             "TWONOTECHIME" or "ASTERISK" => "TwoNoteChime",
             "SOFTPULSE" or "BEEP" => "SoftPulse",
+            "WINDOWSCALENDARREMINDER" => "WindowsCalendarReminder",
+            "WINDOWSNEWEMAIL" => "WindowsNewEmail",
             "CUSTOM" => "Custom",
             "HAND" or "QUESTION" or "EXCLAMATION" or "BRIGHTCHIME" => "BrightChime",
             _ => "BrightChime",
@@ -20,6 +29,8 @@ public static class ReminderSoundPolicy
         {
             "TwoNoteChime" => "Two-note chime",
             "SoftPulse" => "Soft pulse",
+            "WindowsCalendarReminder" => "Windows calendar reminder",
+            "WindowsNewEmail" => "Windows new email notification",
             "Custom" => "Custom WAV file",
             _ => "Bright chime (default)",
         };
@@ -35,4 +46,12 @@ public static class ReminderSoundPolicy
 
     public static bool ShouldPlay(bool enabled, bool isManualPreview) =>
         enabled && !isManualPreview;
+
+    public static string? WindowsEventName(string? value) =>
+        Normalize(value) switch
+        {
+            "WindowsCalendarReminder" => "Notification.Reminder",
+            "WindowsNewEmail" => "Notification.Mail",
+            _ => null,
+        };
 }

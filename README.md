@@ -45,7 +45,7 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 | Privacy mode | Off | Hides meeting details until **Reveal meeting details** is selected on that reminder. |
 | Meeting responses to show | Accepted / organizer | Independently select Accepted / organizer, Tentative, Not responded, Declined, and Other / unknown. At least one response type is required. Cancelled and all-day events remain excluded. |
 | Play a sound for reminders | On | Applies only to automatic reminder playback; manual tray previews do not play a sound. |
-| Reminder sound | Bright chime | Bright chime, Two-note chime, Soft pulse, or Custom WAV file. Bundled sounds are original, distinct PCM WAV files. **Preview** uses the same playback path as reminders. Legacy system-sound choices migrate to the closest bundled sound. |
+| Reminder sound | Bright chime | Bright chime, Two-note chime, Soft pulse, the current Windows calendar-reminder or new-email notification sound, or a Custom WAV file. Windows choices are read from the current sound scheme at playback time and are never copied; they may differ from Outlook Classic's own configured reminder sound. Bundled sounds are original, distinct PCM WAV files. **Preview** uses the same playback path as reminders. Legacy system-sound choices migrate to the closest bundled sound. |
 | Custom reminder sound | None | Choose a local 16-bit PCM WAV (mono or stereo, 8-48 kHz, at least 0.05 and at most 30 seconds, up to 5 MB). Into Focus copies it to its per-user data folder; cancelling or choosing an invalid file preserves the previous custom sound. |
 | Look ahead for meetings | 48 hours | 1-168 hours. The calendar sync section shows sync progress, last result, and selected calendar failures. |
 | Calendars | Primary calendar | The primary calendar is always included. Other calendars are selectable only from the signed-in Outlook account, and unavailable saved calendars remain visible so they can be removed. |
@@ -54,7 +54,7 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 
 The **Account** section identifies the authenticated Outlook account by display name and email when Outlook provides it. **Sign in or retry** and **Switch account** clear stale account identity, and an unavailable profile is shown explicitly rather than inferred from Windows or a calendar name. The separate **Calendar sync** section contains refresh status, look-ahead, calendar choices, and **Refresh now**.
 
-**Pause** holds automatic reminders for 15 minutes, 30 minutes, one hour, or until resumed, and the pause is persisted. Escape or **Dismiss** closes every screen. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, pause/resume, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
+**Pause all reminders** holds every automatic reminder for 15 minutes, 30 minutes, one hour, or until resumed, and the global pause is persisted. The tray menu always exposes **Pause all reminders** or **Resume all reminders**, even with no loaded calendar items. Manual meeting previews remain available while paused and do not clear the pause. Escape or **Dismiss** closes every screen. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
 
 ## Authentication and privacy
 

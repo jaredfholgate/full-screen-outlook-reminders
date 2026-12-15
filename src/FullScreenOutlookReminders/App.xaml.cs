@@ -25,6 +25,7 @@ public partial class App : System.Windows.Application
         new(StringComparer.Ordinal);
     private readonly HashSet<string> soundPendingKeys = new(StringComparer.Ordinal);
     private ReminderDisplayGroup? activeReminder;
+    private bool activeReminderIsManual;
     private DispatcherTimer? autoUpgradeRetry;
     private bool autoUpgradeInProgress;
     private bool exiting;
@@ -107,6 +108,7 @@ public partial class App : System.Windows.Application
             () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
             calendarEvent => PreviewReminder(calendarEvent),
             () => coordinator.PauseStatus,
+            duration => _ = coordinator.PauseAsync(duration),
             () => _ = coordinator.ResumeAsync(),
             () => coordinator.Settings.PrivacyMode,
             ExitApplication);
@@ -139,19 +141,46 @@ public partial class App : System.Windows.Application
         bool isManualPreview = true)
     {
         if (activeReminder?.IsFor(calendarEvent) == true) return;
-        if (!reminders.TryEnqueue(calendarEvent)) return;
+        if (!reminders.TryEnqueue(calendarEvent, isManualPreview)) return;
+        var key = ReminderPolicy.EventKey(calendarEvent);
         if (ReminderSoundPolicy.ShouldPlay(
                 coordinator?.Settings.PlayReminderSound ?? true,
                 isManualPreview))
         {
-            soundPendingKeys.Add(ReminderPolicy.EventKey(calendarEvent));
+            soundPendingKeys.Add(key);
+        }
+        else if (isManualPreview)
+        {
+            soundPendingKeys.Remove(key);
         }
         ShowNextReminder();
     }
 
     private void ShowNextReminder()
     {
-        if (!reminders.TryActivateNext(out var calendarEvent) || calendarEvent is null) return;
+        var allowAutomatic = coordinator?.IsPaused != true;
+        if (activeReminder is not null) return;
+        while (reminders.TryActivateNext(
+                   out var calendarEvent,
+                   out var isManualPreview,
+                   allowAutomatic) &&
+               calendarEvent is not null)
+        {
+            if (!isManualPreview && calendarEvent.End <= DateTimeOffset.UtcNow)
+            {
+                reminders.CompleteActive();
+                soundPendingKeys.Remove(ReminderPolicy.EventKey(calendarEvent));
+                continue;
+            }
+            ShowReminder(calendarEvent, isManualPreview);
+            return;
+        }
+    }
+
+    private void ShowReminder(
+        CalendarEvent calendarEvent,
+        bool isManualPreview)
+    {
         if (soundPendingKeys.Remove(ReminderPolicy.EventKey(calendarEvent)))
         {
             try
@@ -175,6 +204,9 @@ public partial class App : System.Windows.Application
             privacyMode: coordinator?.Settings.PrivacyMode ?? false,
             isPaused: coordinator?.IsPaused ?? false);
         activeReminder = group;
+        activeReminderIsManual = isManualPreview;
+        if (!isManualPreview && coordinator is not null)
+            _ = coordinator.MarkReminderShownAsync(calendarEvent);
         group.JoinRequested += OpenJoinLink;
         group.OpenOutlookRequested += OpenOutlookLink;
         group.SnoozeRequested += requested => coordinator?.Snooze(requested);
@@ -182,7 +214,6 @@ public partial class App : System.Windows.Application
         {
             if (coordinator is null) return;
             await coordinator.PauseAsync(duration);
-            group.Dismiss();
         };
         group.ResumeRequested += async () =>
         {
@@ -193,6 +224,7 @@ public partial class App : System.Windows.Application
         group.Closed += () =>
         {
             activeReminder = null;
+            activeReminderIsManual = false;
             reminders.CompleteActive();
             group.Dispose();
             ShowNextReminder();
@@ -422,6 +454,8 @@ public partial class App : System.Windows.Application
         {
             group.OpenOutlookRequested += OpenOutlookLink;
         }
+        group.PauseRequested += _ => group.SetPaused(true);
+        group.ResumeRequested += () => group.SetPaused(false);
         var probeResult = ArgumentValue(args, "--demo-probe-result");
         group.Closed += () =>
         {
@@ -478,11 +512,26 @@ public partial class App : System.Windows.Application
                 "--preview-custom-sound",
                 StringComparer.OrdinalIgnoreCase)
                 ? "Custom"
-                : "BrightChime",
+                : args.Contains(
+                    "--preview-windows-calendar-sound",
+                    StringComparer.OrdinalIgnoreCase)
+                    ? "WindowsCalendarReminder"
+                    : "BrightChime",
         });
         coordinator.ReportStatus("Synthetic visual preview.");
         coordinator.SetPreviewAccount(
             new OutlookAccountInfo("Alex Morgan", "alex.morgan@example.test"));
+        var previewCalendars = new OutlookCalendarInfo[]
+        {
+            new("primary-calendar", "Calendar", true, "alex.morgan@example.test"),
+            new(
+                "shared-project-calendar",
+                "Cross-functional project calendar for shared planning",
+                false,
+                "Alex Morgan"),
+            new("team-calendar", "Team calendar", false, "Project team"),
+        };
+        coordinator.SetPreviewCalendars(previewCalendars);
         updates = new UpdateCoordinator(dataPath);
         reminderSounds = new ReminderSoundPlayer(dataPath);
         updates.SetPreviewState(new AvailableUpdate(
@@ -524,6 +573,55 @@ public partial class App : System.Windows.Application
         {
             settingsWindow.UpdateLayout();
             settingsWindow.ScrollSettingsToSound();
+        }
+        else if (args.Contains("--settings-scroll-calendar", StringComparer.OrdinalIgnoreCase))
+        {
+            settingsWindow.UpdateLayout();
+            settingsWindow.ScrollSettingsToCalendar();
+        }
+        if (ArgumentValue(args, "--settings-theme-probe-result") is { } probePath)
+        {
+            var probeStep = 0;
+            var probePassed = true;
+            var probe = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(250),
+            };
+            probe.Tick += (_, _) =>
+            {
+                switch (probeStep++)
+                {
+                    case 0:
+                        ApplyTheme(ThemePolicy.Dark);
+                        break;
+                    case 1:
+                        ApplyTheme(ThemePolicy.Light);
+                        break;
+                    case 2:
+                        ApplyTheme(ThemePolicy.Dark);
+                        coordinator.SetPreviewCalendars([]);
+                        break;
+                    case 3:
+                        ApplyTheme(ThemePolicy.Light);
+                        coordinator.SetPreviewCalendars(previewCalendars);
+                        break;
+                    case 4:
+                        ApplyTheme(ThemePolicy.System);
+                        break;
+                    default:
+                        probe.Stop();
+                        Directory.CreateDirectory(Path.GetDirectoryName(probePath)!);
+                        File.WriteAllText(
+                            probePath,
+                            probePassed ? "PASS" : "FAIL");
+                        exiting = true;
+                        Shutdown(probePassed ? 0 : 1);
+                        return;
+                }
+                settingsWindow.UpdateLayout();
+                probePassed &= settingsWindow.CalendarChoiceBrushesMatchTheme();
+            };
+            probe.Start();
         }
         if (ArgumentValue(args, "--settings-screenshot") is { } screenshotPath)
         {
@@ -674,6 +772,8 @@ public partial class App : System.Windows.Application
                 ? AppIconProvider.NormalWindowIcon
                 : AppIconProvider.PausedWindowIcon;
         activeReminder?.SetPaused(paused is not null);
+        if (paused is not null && activeReminder is not null && !activeReminderIsManual)
+            activeReminder.Dismiss();
     }
 
 }
