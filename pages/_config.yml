@@ -1,0 +1,9 @@
+title: Into Focus
+description: Full-screen Outlook meeting reminders for Windows
+url: "https://infofocus.app"
+baseurl: ""
+theme: jekyll-theme-cayman
+markdown: kramdown
+kramdown:
+  input: GFM
+show_downloads: false
