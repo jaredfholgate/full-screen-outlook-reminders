@@ -34,9 +34,9 @@ public sealed class SupervisorService
         {
             var startedAt = utcNow();
             var exitCode = await this.runChildAsync(cancellationToken);
-            diagnostics.WriteSupervisor(
-                $"child-exited code={exitCode}");
             var now = utcNow();
+            diagnostics.WriteSupervisor(
+                $"child-exited code={exitCode} run_ms={(long)(now - startedAt).TotalMilliseconds}");
             if (!ProcessRecoveryPolicy.ShouldRestart(
                     exitCode,
                     now - startedAt,
@@ -45,6 +45,8 @@ public sealed class SupervisorService
                     firstFailure,
                     out var delay))
             {
+                diagnostics.WriteSupervisor(
+                    $"restart-stopped code={exitCode} attempts={restartAttempts}");
                 return exitCode;
             }
             if (now - startedAt >= ProcessRecoveryPolicy.StableRun ||

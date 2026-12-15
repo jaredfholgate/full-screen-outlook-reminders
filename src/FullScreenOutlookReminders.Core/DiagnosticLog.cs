@@ -90,8 +90,19 @@ public sealed class DiagnosticLog
         return Write(summary.ToString());
     }
 
-    public bool WriteSupervisor(string summary) =>
-        Write($"event=supervisor {Token(summary)}");
+    public bool WriteSupervisor(string summary)
+    {
+        var builder = new StringBuilder(summary.Length);
+        foreach (var character in summary)
+        {
+            builder.Append(
+                char.IsLetterOrDigit(character) ||
+                character is ' ' or '=' or '.' or '_' or '-'
+                    ? character
+                    : '_');
+        }
+        return Write($"event=supervisor {builder}");
+    }
 
     private bool Write(string message)
     {

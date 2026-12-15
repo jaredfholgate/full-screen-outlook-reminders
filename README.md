@@ -61,7 +61,7 @@ The application deliberately uses the Outlook-on-the-web authentication mechanis
 1. Outlook's own bearer token is captured from its service requests and retained in memory only.
 1. The token authenticates requests to Outlook REST account, calendar, and `calendarview` endpoints, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
 
-Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, hashed reminder occurrence identifiers used for deduplication, and a bounded privacy-safe `diagnostics.log` are stored in the configured data folder. The diagnostic log keeps at most 256 KB across the current and previous file and records only launch/exit reasons, process/session identifiers, exception types, and code method names. It does not record tokens, event details, account identifiers, exception messages, command arguments, or stack-trace file paths.
+Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, hashed reminder occurrence identifiers used for deduplication, and a bounded privacy-safe `diagnostics.log` are stored in the configured data folder. The diagnostic log keeps at most 256 KB across the current and previous file and records only launch/exit reasons, process/session identifiers, exception types, and code method names. When started at sign-in, the supervisor adds worker PID, runtime, exit-code, and restart-stop evidence even when the worker cannot write its own exit. It cannot distinguish a user-initiated kill from an external process termination solely from a Windows exit code. The log does not record tokens, event details, account identifiers, exception messages, command arguments, or stack-trace file paths.
 
 This is an unofficial application and depends on Outlook on the web's current behavior. It can stop working if Microsoft changes that service. Organization policy and Conditional Access still apply. A successful Outlook-on-the-web session in Edge is required.
 
@@ -73,7 +73,7 @@ Requirements: Windows 10 or 11, Microsoft Edge WebView2 Runtime, and .NET 10 SDK
 dotnet run --project src\FullScreenOutlookReminders\IntoFocus.csproj
 ```
 
-On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches the supervisor with `--supervisor`; it starts the background tray worker and replaces it only after an unexpected exit. The supervisor retries three fast failures with backoff and then stops logging restart exhaustion rather than looping forever. A tray **Exit** remains intentional and is not restarted.
+On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches the supervisor with `--supervisor`; it starts the background tray worker and replaces it only after an unexpected exit. The supervisor retries three fast failures with backoff and then stops, logging the final exit code and exhausted restart count rather than looping forever. A tray **Exit** remains intentional and is not restarted.
 
 To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup registration:
 

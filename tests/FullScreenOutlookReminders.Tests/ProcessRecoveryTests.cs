@@ -93,6 +93,14 @@ public sealed class ProcessRecoveryTests
             Assert.Equal(ProcessRecoveryPolicy.UserRequested, exit);
             Assert.Empty(exits);
             Assert.Equal([TimeSpan.FromSeconds(2)], delays);
+            var diagnostics = File.ReadAllText(
+                Path.Combine(directory, "diagnostics.log"));
+            Assert.Contains(
+                "event=supervisor child-exited code=100 run_ms=",
+                diagnostics);
+            Assert.Contains(
+                "event=supervisor restart-stopped code=101 attempts=1",
+                diagnostics);
         }
         finally
         {
@@ -126,6 +134,10 @@ public sealed class ProcessRecoveryTests
             Assert.Equal(
                 ProcessRecoveryPolicy.MaximumRestartAttempts + 1,
                 childRuns);
+            Assert.Contains(
+                "event=supervisor restart-stopped code=100 attempts=3",
+                File.ReadAllText(
+                    Path.Combine(directory, "diagnostics.log")));
         }
         finally
         {
