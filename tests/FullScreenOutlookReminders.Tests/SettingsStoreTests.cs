@@ -52,6 +52,61 @@ public sealed class SettingsStoreTests
     }
 
     [Fact]
+    public async Task Save_ReturnsNormalizedSettingsForCommitAfterPersistence()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "outlook-reminder-tests",
+            Guid.NewGuid().ToString("N"));
+        var store = new SettingsStore(Path.Combine(directory, "settings.json"));
+
+        try
+        {
+            var actual = await store.SaveAsync(
+                new AppSettings { LeadMinutes = 120 });
+
+            Assert.Equal(60, actual.LeadMinutes);
+            Assert.NotNull(await store.LoadAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Save_FailureDoesNotCommitTheReturnedState()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "outlook-reminder-tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var blockedParent = Path.Combine(directory, "not-a-directory");
+        await File.WriteAllTextAsync(blockedParent, "blocked");
+        var store = new SettingsStore(
+            Path.Combine(blockedParent, "settings.json"));
+        var current = AppSettings.Normalize(
+            new AppSettings { PauseIndefinitely = false });
+
+        try
+        {
+            await Assert.ThrowsAsync<IOException>(async () =>
+            {
+                current = await store.SaveAsync(
+                    current with { PauseIndefinitely = true });
+            });
+
+            Assert.False(current.PauseIndefinitely);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Normalize_ClampsLeadTimeToSupportedBounds()
     {
         Assert.Equal(0, AppSettings.Normalize(new AppSettings { LeadMinutes = -1 }).LeadMinutes);

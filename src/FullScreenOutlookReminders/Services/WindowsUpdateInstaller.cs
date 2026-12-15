@@ -64,7 +64,9 @@ public static class WindowsUpdateInstaller
             ?? throw new InvalidOperationException("The staged executable path is unavailable.");
         var localApplicationData =
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dataPath = Path.Combine(localApplicationData, "FullScreenOutlookReminders");
+        var dataPath = AppPaths.PrepareDataDirectory(
+            targetExecutable,
+            localApplicationData);
         var updateError = Path.Combine(dataPath, "update-error.txt");
         string? executableBackup = null;
         string? noticeBackup = null;

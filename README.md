@@ -21,13 +21,13 @@ Requirements: Windows 10 or 11 and the [Microsoft Edge WebView2 Runtime](https:/
 & .\Install-IntoFocus.ps1
 ```
 
-The script detects the native Windows architecture, downloads one matching `IntoFocus-win-x64.zip` or `IntoFocus-win-arm64.zip` plus its checksum manifest, validates every file, and performs the per-user install. Users do not download the archive or separate support files manually. Pass `-Version vX.Y.Z` to pin a release or `-NoStart` to install without starting the app. The installer refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
+The script detects the native Windows architecture, downloads one matching `IntoFocus-win-x64.zip` or `IntoFocus-win-arm64.zip` plus its checksum manifest, validates every file, and performs the per-user install. Users do not download the archive or separate support files manually. Pass `-Version vX.Y.Z` to pin a release, `-DataDirectory 'D:\Into Focus Data'` to use a custom absolute data path, or `-NoStart` to install without starting the app. A fresh install stores application data in the install directory; reinstalling without `-DataDirectory` retains the previously configured value from `data-location.txt`. The installer refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
 
-The executable is currently unsigned. Windows may show a SmartScreen or unknown-publisher warning; continue only after verifying the repository, release, and checksum. On first normal launch, Into Focus starts in the background and can enable **Start with Windows** in Settings. Existing settings, selected calendars, pause state, reminder markers, and WebView2 sign-in remain under `%LOCALAPPDATA%\FullScreenOutlookReminders`.
+The executable is currently unsigned. Windows may show a SmartScreen or unknown-publisher warning; continue only after verifying the repository, release, and checksum. On first normal launch, Into Focus starts in the background and can enable **Start with Windows** in Settings. The configured data folder retains settings, selected calendars, pause state, reminder markers, diagnostics, update staging, and WebView2 sign-in.
 
 ## Settings
 
-All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The data-folder, startup, and mutex names remain stable; the installed executable is `IntoFocus.exe`. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
+All settings are saved as `settings.json` under the data folder selected by the installer when **Save settings** is selected. The app reads `data-location.txt` beside `IntoFocus.exe`; source builds without that file use `%LOCALAPPDATA%\IntoFocus`. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
 
 | Setting | Default | Behavior |
 |---|---|---|
@@ -61,7 +61,7 @@ The application deliberately uses the Outlook-on-the-web authentication mechanis
 1. Outlook's own bearer token is captured from its service requests and retained in memory only.
 1. The token authenticates requests to Outlook REST account, calendar, and `calendarview` endpoints, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
 
-Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, hashed reminder occurrence identifiers used for deduplication, and a bounded privacy-safe `diagnostics.log` are stored under `%LOCALAPPDATA%\FullScreenOutlookReminders`. The diagnostic log keeps at most 256 KB across the current and previous file and records only launch/exit reasons, process/session identifiers, exception types, and code method names. It does not record tokens, event details, account identifiers, exception messages, command arguments, or stack-trace file paths.
+Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, hashed reminder occurrence identifiers used for deduplication, and a bounded privacy-safe `diagnostics.log` are stored in the configured data folder. The diagnostic log keeps at most 256 KB across the current and previous file and records only launch/exit reasons, process/session identifiers, exception types, and code method names. It does not record tokens, event details, account identifiers, exception messages, command arguments, or stack-trace file paths.
 
 This is an unofficial application and depends on Outlook on the web's current behavior. It can stop working if Microsoft changes that service. Organization policy and Conditional Access still apply. A successful Outlook-on-the-web session in Edge is required.
 

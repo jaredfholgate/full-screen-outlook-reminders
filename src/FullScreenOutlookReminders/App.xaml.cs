@@ -10,7 +10,6 @@ namespace FullScreenOutlookReminders;
 
 public partial class App : System.Windows.Application
 {
-    private const string SingleInstanceName = @"Local\FullScreenOutlookReminders";
     private static readonly TimeSpan AutoUpgradeSafetyBuffer = TimeSpan.FromMinutes(5);
     private Mutex? singleInstance;
     private EventWaitHandle? showSignal;
@@ -31,6 +30,7 @@ public partial class App : System.Windows.Application
     private bool exiting;
     private DiagnosticLog? diagnostics;
     private DiagnosticExitReason exitReason = DiagnosticExitReason.Unknown;
+    private string? configuredDataPath;
 
     internal bool IsExiting => exiting;
     internal bool HasActiveReminder => activeReminder is not null;
@@ -40,10 +40,14 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        InitializeDiagnostics(e.Args);
         try
         {
+            InitializeDiagnostics(e.Args);
             await StartAsync(e);
+        }
+        catch (AppDataPathException)
+        {
+            HandleDataPathFailure();
         }
         catch (Exception ex)
         {
@@ -81,8 +85,14 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        singleInstance = new Mutex(initiallyOwned: true, SingleInstanceName, out var ownsMutex);
-        showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, SingleInstanceName + ".Show");
+        singleInstance = new Mutex(
+            initiallyOwned: true,
+            AppPaths.SingleInstanceName,
+            out var ownsMutex);
+        showSignal = new EventWaitHandle(
+            false,
+            EventResetMode.AutoReset,
+            AppPaths.SingleInstanceName + ".Show");
         if (!ownsMutex)
         {
             showSignal.Set();
@@ -90,9 +100,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        var dataPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FullScreenOutlookReminders");
+        var dataPath = configuredDataPath!;
         var settingsStore = new SettingsStore(Path.Combine(dataPath, "settings.json"));
         var markerStore = new ReminderMarkerStore(Path.Combine(dataPath, "reminder-markers.json"));
         var tokens = new OwaTokenProvider(Path.Combine(dataPath, "WebView2"));
@@ -131,8 +139,8 @@ public partial class App : System.Windows.Application
             () => (coordinator.HasCalendarData, coordinator.GetUpcomingEvents()),
             calendarEvent => PreviewReminder(calendarEvent),
             () => coordinator.PauseStatus,
-            duration => _ = coordinator.PauseAsync(duration),
-            () => _ = coordinator.ResumeAsync(),
+            duration => _ = PauseRemindersAsync(duration),
+            () => _ = ResumeRemindersAsync(),
             () => coordinator.Settings.ClockFormat,
             () => coordinator.Settings.PrivacyMode,
             ExitApplication);
@@ -238,17 +246,8 @@ public partial class App : System.Windows.Application
         group.JoinRequested += OpenJoinLink;
         group.OpenOutlookRequested += OpenOutlookLink;
         group.SnoozeRequested += requested => coordinator?.Snooze(requested);
-        group.PauseRequested += async duration =>
-        {
-            if (coordinator is null) return;
-            await coordinator.PauseAsync(duration);
-        };
-        group.ResumeRequested += async () =>
-        {
-            if (coordinator is null) return;
-            await coordinator.ResumeAsync();
-            group.SetPaused(false);
-        };
+        group.PauseRequested += duration => _ = PauseRemindersAsync(duration);
+        group.ResumeRequested += () => _ = ResumeRemindersAsync(group);
         group.Closed += () =>
         {
             activeReminder = null;
@@ -711,9 +710,10 @@ public partial class App : System.Windows.Application
 
     private void InitializeDiagnostics(IReadOnlyList<string> args)
     {
-        var dataPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FullScreenOutlookReminders");
+        var targetExecutable = ArgumentValue(args, "--update-target") ??
+            Environment.ProcessPath;
+        configuredDataPath = AppPaths.PrepareDataDirectory(targetExecutable);
+        var dataPath = configuredDataPath;
         diagnostics = new DiagnosticLog(Path.Combine(dataPath, "diagnostics.log"));
         Dispatcher.UnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += AppDomainUnhandledException;
@@ -734,6 +734,67 @@ public partial class App : System.Windows.Application
             Environment.ProcessId,
             Process.GetCurrentProcess().SessionId,
             mode);
+    }
+
+    private async Task PauseRemindersAsync(TimeSpan? duration)
+    {
+        if (coordinator is null || exiting) return;
+        try
+        {
+            await coordinator.PauseAsync(duration);
+        }
+        catch (Exception ex) when (IsSettingsPersistenceFailure(ex))
+        {
+            ReportSettingsPersistenceFailure("pause", ex);
+        }
+    }
+
+    private async Task ResumeRemindersAsync(ReminderDisplayGroup? group = null)
+    {
+        if (coordinator is null || exiting) return;
+        try
+        {
+            await coordinator.ResumeAsync();
+            group?.SetPaused(false);
+        }
+        catch (Exception ex) when (IsSettingsPersistenceFailure(ex))
+        {
+            ReportSettingsPersistenceFailure("resume", ex);
+        }
+    }
+
+    private static bool IsSettingsPersistenceFailure(Exception exception) =>
+        exception is IOException or
+            UnauthorizedAccessException or
+            System.Text.Json.JsonException or
+            NotSupportedException;
+
+    private void ReportSettingsPersistenceFailure(
+        string action,
+        Exception exception)
+    {
+        diagnostics?.WriteException(
+            DiagnosticExceptionSource.SettingsPersistence,
+            exception);
+        var message =
+            $"Into Focus could not {action} reminders. The previous settings remain active.";
+        coordinator?.ReportStatus(message);
+        System.Windows.MessageBox.Show(
+            $"{message} Check that the configured data folder is writable and try again.",
+            "Into Focus",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
+    }
+
+    private void HandleDataPathFailure()
+    {
+        if (exiting) return;
+        System.Windows.MessageBox.Show(
+            $"Into Focus cannot use its configured data folder. Check {AppPaths.DataLocationFile} next to IntoFocus.exe; the folder must be an accessible absolute path.",
+            "Into Focus data folder",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+        RequestShutdown(DiagnosticExitReason.StartupFailed, 1);
     }
 
     private void OnDispatcherUnhandledException(
