@@ -35,6 +35,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
     <Version>0.1.0</Version>
     <Product>Into Focus</Product>
