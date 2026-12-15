@@ -11,6 +11,7 @@ public enum DiagnosticLaunchMode
     ApplyUpdate,
     Demo,
     SettingsPreview,
+    Supervisor,
 }
 
 public enum DiagnosticExitReason
@@ -25,6 +26,7 @@ public enum DiagnosticExitReason
     StartupFailed,
     UnexpectedFailure,
     PreviewCompleted,
+    SupervisorComplete,
 }
 
 public enum DiagnosticExceptionSource
@@ -86,6 +88,20 @@ public sealed class DiagnosticLog
         if (methods.Count > 0)
             summary.Append(" methods=").AppendJoin('>', methods);
         return Write(summary.ToString());
+    }
+
+    public bool WriteSupervisor(string summary)
+    {
+        var builder = new StringBuilder(summary.Length);
+        foreach (var character in summary)
+        {
+            builder.Append(
+                char.IsLetterOrDigit(character) ||
+                character is ' ' or '=' or '.' or '_' or '-'
+                    ? character
+                    : '_');
+        }
+        return Write($"event=supervisor {builder}");
     }
 
     private bool Write(string message)

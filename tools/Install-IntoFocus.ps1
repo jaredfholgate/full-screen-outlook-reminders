@@ -706,10 +706,13 @@ try
             if (-not $NoStart)
             {
                 $started = Start-Process -FilePath $installedExecutable `
-                    -ArgumentList '--background' -PassThru
+                    -ArgumentList '--supervisor' -PassThru
                 Start-Sleep -Seconds 5
                 $started.Refresh()
-                if ($started.HasExited -or -not $started.Responding)
+                $supervisedChild = Get-CimInstance Win32_Process `
+                    -Filter "ParentProcessId=$($started.Id)" |
+                    Where-Object Name -eq $Executable
+                if ($started.HasExited -or $null -eq $supervisedChild)
                 {
                     if (-not $started.HasExited)
                     {
