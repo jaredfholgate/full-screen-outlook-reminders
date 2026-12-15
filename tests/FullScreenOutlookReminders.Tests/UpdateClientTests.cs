@@ -38,7 +38,7 @@ public sealed class UpdateClientTests
         Assert.NotNull(update);
         Assert.NotNull(update.Archive);
         Assert.EndsWith(
-            $"FullScreenOutlookReminders-{runtimeIdentifier}.zip",
+            $"IntoFocus-{runtimeIdentifier}.zip",
             update.Archive.AbsolutePath,
             StringComparison.Ordinal);
         Assert.EndsWith(
@@ -48,7 +48,7 @@ public sealed class UpdateClientTests
     }
 
     [Fact]
-    public void Parse_X64KeepsLegacyRawAssetCompatibility()
+    public void Parse_X64SupportsRawAssetFallback()
     {
         var update = GitHubUpdateClient.Parse(
             ReleaseJson("v1.2.3"),
@@ -84,7 +84,7 @@ public sealed class UpdateClientTests
     }
 
     [Fact]
-    public void Parse_ArchiveStillRequiresLegacyX64Assets()
+    public void Parse_ArchiveStillRequiresRawX64Assets()
     {
         var release = JsonNode.Parse(ReleaseJson(
             "v1.2.3",

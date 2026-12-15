@@ -258,10 +258,10 @@ public sealed class ReminderBehaviorTests
         var local = @"C:\Users\test\AppData\Local";
 
         Assert.True(UpdateInstallPolicy.IsExpectedInstallPath(
-            @"C:\Users\test\AppData\Local\Programs\FullScreenOutlookReminders\FullScreenOutlookReminders.exe",
+            @"C:\Users\test\AppData\Local\Programs\IntoFocus\IntoFocus.exe",
             local));
         Assert.False(UpdateInstallPolicy.IsExpectedInstallPath(
-            @"Q:\repo\artifacts\FullScreenOutlookReminders.exe",
+            @"Q:\repo\artifacts\IntoFocus.exe",
             local));
     }
 

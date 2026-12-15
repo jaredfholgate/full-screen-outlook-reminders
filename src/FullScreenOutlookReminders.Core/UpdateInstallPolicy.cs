@@ -8,8 +8,8 @@ public static class UpdateInstallPolicy
             Path.Combine(
                 localApplicationData,
                 "Programs",
-                "FullScreenOutlookReminders",
-                "FullScreenOutlookReminders.exe"));
+                "IntoFocus",
+                "IntoFocus.exe"));
 
     private static bool PathsEqual(string left, string right) =>
         string.Equals(

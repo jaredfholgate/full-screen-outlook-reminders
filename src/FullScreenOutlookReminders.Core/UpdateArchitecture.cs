@@ -14,8 +14,8 @@ public static class UpdateArchitecture
         };
 
     public static string ArchiveAsset(Architecture? osArchitecture = null) =>
-        $"FullScreenOutlookReminders-{RuntimeIdentifier(osArchitecture)}.zip";
+        $"IntoFocus-{RuntimeIdentifier(osArchitecture)}.zip";
 
     public static string ChecksumAsset(Architecture? osArchitecture = null) =>
-        $"FullScreenOutlookReminders-{RuntimeIdentifier(osArchitecture)}.sha256";
+        $"IntoFocus-{RuntimeIdentifier(osArchitecture)}.sha256";
 }
