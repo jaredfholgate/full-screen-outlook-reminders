@@ -22,6 +22,28 @@ public sealed class ReminderSoundTests
         }
     }
 
+    [Theory]
+    [InlineData("BrightChime.wav")]
+    [InlineData("TwoNoteChime.wav")]
+    [InlineData("SoftPulse.wav")]
+    public void BundledSounds_HaveSafeContinuousWaveforms(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Sounds", name);
+        var samples = ReadPcmSamples(File.ReadAllBytes(path));
+        var peak = samples.Max(Math.Abs);
+        var rootMeanSquare = Math.Sqrt(
+            samples.Average(sample => sample * (double)sample));
+
+        Assert.InRange(peak, 5000, 22000);
+        Assert.InRange(rootMeanSquare, 500, 10000);
+        Assert.InRange(Math.Abs(samples[0]), 0, 1);
+        Assert.InRange(Math.Abs(samples[^1]), 0, 1);
+        Assert.InRange(
+            samples.Zip(samples.Skip(1), (left, right) => Math.Abs(right - left)).Max(),
+            0,
+            7000);
+    }
+
     [Fact]
     public async Task ImportCustomSound_ReplacesOnlyWithValidWav()
     {
@@ -184,6 +206,31 @@ public sealed class ReminderSoundTests
                 writer.Write((short)(sample * 10000));
         }
         return output.ToArray();
+    }
+
+    private static short[] ReadPcmSamples(byte[] content)
+    {
+        var info = WaveAudio.Parse(content);
+        Assert.Equal(1, info.Channels);
+        Assert.Equal(16, info.BitsPerSample);
+        Assert.Equal(44100, info.SampleRate);
+
+        using var stream = new MemoryStream(content);
+        using var reader = new BinaryReader(stream);
+        stream.Position = 12;
+        while (stream.Position + 8 <= stream.Length)
+        {
+            var id = new string(reader.ReadChars(4));
+            var length = reader.ReadInt32();
+            if (id == "data")
+            {
+                return Enumerable.Range(0, length / 2)
+                    .Select(_ => reader.ReadInt16())
+                    .ToArray();
+            }
+            stream.Position += length + (length % 2);
+        }
+        throw new InvalidDataException("The WAV data chunk is missing.");
     }
 
     private static string NewDirectory()

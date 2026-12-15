@@ -3,8 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.IO;
 using FullScreenOutlookReminders.Core;
@@ -120,22 +118,6 @@ public partial class MainWindow : Window
 
     internal void ShowPreviewValidation(bool success, string text) =>
         ShowValidation(success, text);
-
-    internal void CaptureToPng(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var bitmap = new RenderTargetBitmap(
-            Math.Max(1, (int)Math.Ceiling(ActualWidth)),
-            Math.Max(1, (int)Math.Ceiling(ActualHeight)),
-            96,
-            96,
-            PixelFormats.Pbgra32);
-        bitmap.Render(this);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(path);
-        encoder.Save(stream);
-    }
 
     internal void ScrollSettingsToBottom() =>
         SettingsScroller.ScrollToBottom();

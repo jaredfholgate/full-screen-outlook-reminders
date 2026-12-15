@@ -512,16 +512,6 @@ public partial class App : System.Windows.Application
             };
             probe.Start();
         }
-        if (ArgumentValue(args, "--demo-screenshot") is { } screenshotPath)
-        {
-            var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            capture.Tick += (_, _) =>
-            {
-                capture.Stop();
-                group.CaptureFirstWindow(Path.GetFullPath(screenshotPath));
-            };
-            capture.Start();
-        }
     }
 
     private void ShowSettingsPreview(IReadOnlyList<string> args)
@@ -658,17 +648,6 @@ public partial class App : System.Windows.Application
                 probePassed &= settingsWindow.CalendarChoiceBrushesMatchTheme();
             };
             probe.Start();
-        }
-        if (ArgumentValue(args, "--settings-screenshot") is { } screenshotPath)
-        {
-            var capture = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            capture.Tick += (_, _) =>
-            {
-                capture.Stop();
-                settingsWindow.CaptureToPng(Path.GetFullPath(screenshotPath));
-                RequestShutdown(DiagnosticExitReason.PreviewCompleted);
-            };
-            capture.Start();
         }
     }
 

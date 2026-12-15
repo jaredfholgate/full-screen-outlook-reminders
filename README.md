@@ -4,7 +4,7 @@
 
 **Into Focus** is a native Windows tray and taskbar app that turns Outlook meetings into prominent full-screen reminders with a live countdown. It is intended for people who are prone to missing standard calendar notifications or losing track of an approaching meeting while focused elsewhere. Some neurodivergent people may find the stronger visual interruption useful, as may anyone who benefits from a clearer transition into the next meeting.
 
-![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
+![Full-screen reminder with overlapping meetings](assets/screenshots/Reminder-Dark-Overlap.png)
 
 With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link closes every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze** and **Pause** remain available, with **Close** for manual previews and **Dismiss** for scheduled reminders, and overlapping meetings can be selected from the reminder.
 
