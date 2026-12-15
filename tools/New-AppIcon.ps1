@@ -106,12 +106,6 @@ $preview.Save(
     [System.Drawing.Imaging.ImageFormat]::Png)
 $preview.Dispose()
 
-$pausedPreview = New-AppIconBitmap 512 $true
-$pausedPreview.Save(
-    (Join-Path $AssetsPath 'AppIcon-Paused-Preview.png'),
-    [System.Drawing.Imaging.ImageFormat]::Png)
-$pausedPreview.Dispose()
-
 $sizes = @(16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 function Write-AppIcon([bool]$Paused, [string]$Name)
 {

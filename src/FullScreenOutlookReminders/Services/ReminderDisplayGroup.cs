@@ -75,9 +75,6 @@ public sealed class ReminderDisplayGroup : IDisposable
         UpdateWindows();
     }
 
-    public void CaptureFirstWindow(string path) =>
-        windows.FirstOrDefault()?.CaptureToPng(path);
-
     private void RebuildWindows()
     {
         var previous = windows.ToArray();

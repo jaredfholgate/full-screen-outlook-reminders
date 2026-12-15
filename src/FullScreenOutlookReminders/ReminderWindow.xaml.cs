@@ -6,9 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.IO;
 using FullScreenOutlookReminders.Core;
 using FullScreenOutlookReminders.Services;
 
@@ -269,25 +266,6 @@ public partial class ReminderWindow : Window
     {
         timer.Stop();
         base.OnClosing(e);
-    }
-
-    public void CaptureToPng(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        Measure(new System.Windows.Size(ActualWidth, ActualHeight));
-        var width = Math.Max(1, (int)Math.Ceiling(ActualWidth));
-        var height = Math.Max(1, (int)Math.Ceiling(ActualHeight));
-        var bitmap = new RenderTargetBitmap(
-            width,
-            height,
-            96,
-            96,
-            PixelFormats.Pbgra32);
-        bitmap.Render(this);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(path);
-        encoder.Save(stream);
     }
 
     [DllImport("user32.dll", SetLastError = true)]
