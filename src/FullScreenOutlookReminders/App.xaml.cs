@@ -110,9 +110,11 @@ public partial class App : System.Windows.Application
             () => coordinator.PauseStatus,
             duration => _ = coordinator.PauseAsync(duration),
             () => _ = coordinator.ResumeAsync(),
+            () => coordinator.Settings.ClockFormat,
             () => coordinator.Settings.PrivacyMode,
             ExitApplication);
         coordinator.PauseStateChanged += RefreshPauseState;
+        coordinator.SettingsChanged += RefreshTimeDisplays;
         RefreshPauseState();
 
         ThreadPool.RegisterWaitForSingleObject(
@@ -202,7 +204,8 @@ public partial class App : System.Windows.Application
                 ? manual
                 : coordinator?.GetOverlappingEvents(calendarEvent),
             privacyMode: coordinator?.Settings.PrivacyMode ?? false,
-            isPaused: coordinator?.IsPaused ?? false);
+            isPaused: coordinator?.IsPaused ?? false,
+            clockFormat: coordinator?.Settings.ClockFormat);
         activeReminder = group;
         activeReminderIsManual = isManualPreview;
         if (!isManualPreview && coordinator is not null)
@@ -775,5 +778,9 @@ public partial class App : System.Windows.Application
         if (paused is not null && activeReminder is not null && !activeReminderIsManual)
             activeReminder.Dismiss();
     }
+
+    private void RefreshTimeDisplays() =>
+        activeReminder?.SetClockFormat(
+            coordinator?.Settings.ClockFormat);
 
 }

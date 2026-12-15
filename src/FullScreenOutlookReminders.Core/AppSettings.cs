@@ -23,6 +23,7 @@ public sealed record AppSettings
     public int CalendarLookAheadHours { get; init; } = 48;
     public int UpcomingMeetingCount { get; init; } = 10;
     public string Theme { get; init; } = "System";
+    public string ClockFormat { get; init; } = TimeFormatPolicy.TwentyFourHour;
     public string[]? IncludedResponseStatuses { get; init; }
     public string[]? SelectedCalendarIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -68,6 +69,7 @@ public sealed record AppSettings
                 1,
                 50),
             Theme = ThemePolicy.Normalize(settings?.Theme),
+            ClockFormat = TimeFormatPolicy.Normalize(settings?.ClockFormat),
             IncludedResponseStatuses = ResponseStatusPolicy.Normalize(
                 settings?.IncludedResponseStatuses,
                 settings?.ShowAllMeetings == true),

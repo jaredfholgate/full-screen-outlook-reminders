@@ -40,6 +40,7 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 | Events shown in the tray menu | 10 | 1-50 eligible upcoming events, ordered through the existing upcoming-event policy. |
 | Start with Windows | On | Adds or removes the current-user background launch entry. Windows startup uses `--background`. |
 | Appearance | Follow system | Follow system, Light, or Dark. |
+| Clock format | 24-hour | Displays reminder, overlap, tray, pause-until, and calendar-sync times in 24-hour (`HH:mm`) or 12-hour (`h:mm tt`) format. Dates and local time zone handling are unchanged. |
 | Show each reminder on all connected screens | On | Off limits the reminder to the primary screen. |
 | Ignore events without a detected meeting link | Off | On excludes meetings without a validated supported meeting URL. When off, a missing-link event can open its exact Outlook calendar item instead. |
 | Privacy mode | Off | Hides meeting details until **Reveal meeting details** is selected on that reminder. |

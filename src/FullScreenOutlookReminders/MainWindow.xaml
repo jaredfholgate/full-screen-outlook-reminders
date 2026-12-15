@@ -162,6 +162,22 @@
                                 <ComboBoxItem Content="Dark"/>
                             </ComboBox>
                         </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"
+                                                 SharedSizeGroup="SettingLabel"/>
+                                <ColumnDefinition Width="126"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="Clock format"/>
+                            <ComboBox x:Name="ClockFormatComboBox"
+                                      Grid.Column="1"
+                                      Height="36"
+                                      Margin="12,0,0,0">
+                                <ComboBoxItem Content="24-hour"/>
+                                <ComboBoxItem Content="12-hour"/>
+                            </ComboBox>
+                        </Grid>
                         <CheckBox x:Name="AllScreensCheckBox"
                                   Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Show each reminder on all connected screens"/>

@@ -26,19 +26,28 @@ public partial class ReminderWindow : Window
     private readonly DateTimeOffset openedAt = DateTimeOffset.UtcNow;
     private CalendarEvent calendarEvent;
     private bool isPaused;
+    private string clockFormat;
 
     public ReminderWindow(
         CalendarEvent calendarEvent,
         Rectangle? screenBounds = null,
         int snoozeSeconds = 60,
-        TimeSpan? autoDismiss = null)
+        TimeSpan? autoDismiss = null,
+        string? clockFormat = null)
     {
         InitializeComponent();
         this.screenBounds = screenBounds;
         this.snoozeSeconds = snoozeSeconds;
         this.autoDismiss = autoDismiss;
         this.calendarEvent = calendarEvent;
-        ShowMeeting(calendarEvent, [calendarEvent], privacyMode: false, privacyRevealed: false, isPaused: false);
+        this.clockFormat = TimeFormatPolicy.Normalize(clockFormat);
+        ShowMeeting(
+            calendarEvent,
+            [calendarEvent],
+            privacyMode: false,
+            privacyRevealed: false,
+            isPaused: false,
+            this.clockFormat);
         timer.Tick += Timer_Tick;
         Loaded += (_, _) =>
         {
@@ -62,10 +71,13 @@ public partial class ReminderWindow : Window
         IReadOnlyList<CalendarEvent> group,
         bool privacyMode,
         bool privacyRevealed,
-        bool isPaused)
+        bool isPaused,
+        string? clockFormat = null)
     {
         calendarEvent = selected;
         this.isPaused = isPaused;
+        this.clockFormat = TimeFormatPolicy.Normalize(
+            clockFormat ?? this.clockFormat);
         var showDetails = !privacyMode || privacyRevealed;
         SubjectText.Text = MeetingPrivacy.Subject(
             selected,
@@ -77,7 +89,10 @@ public partial class ReminderWindow : Window
             "\n",
             new[]
             {
-                $"{start:dddd, d MMMM · h:mm tt}-{end:h:mm tt}",
+                $"{start:dddd, d MMMM} · " +
+                TimeFormatPolicy.FormatTime(start, this.clockFormat) +
+                "-" +
+                TimeFormatPolicy.FormatTime(end, this.clockFormat),
                 showDetails ? selected.Location : null,
                 showDetails ? selected.Organizer : null,
                 showDetails ? selected.CalendarName : null,
@@ -111,9 +126,16 @@ public partial class ReminderWindow : Window
                 ReminderPolicy.EventKey(candidate) != ReminderPolicy.EventKey(selected))
             .Select(candidate => new PeerMeetingOption(
                 candidate,
-                $"{candidate.Start.ToLocalTime():h:mm tt}  " +
+                TimeFormatPolicy.FormatTime(
+                    candidate.Start.ToLocalTime(),
+                    this.clockFormat) +
+                "  " +
                 MeetingPrivacy.Subject(candidate, privacyMode, privacyRevealed),
-                MeetingPrivacy.Tooltip(candidate, privacyMode, privacyRevealed)))
+                MeetingPrivacy.Tooltip(
+                    candidate,
+                    privacyMode,
+                    privacyRevealed,
+                    this.clockFormat)))
             .ToArray();
         OverlappingItems.ItemsSource = peers;
         OverlappingPanel.Visibility =

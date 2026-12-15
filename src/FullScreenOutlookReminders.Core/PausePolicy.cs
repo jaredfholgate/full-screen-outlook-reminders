@@ -14,11 +14,17 @@ public static class PausePolicy
         settings.PauseIndefinitely ||
         settings.PauseUntil is { } until && until > now;
 
-    public static string? Status(AppSettings settings, DateTimeOffset now) =>
+    public static string? Status(
+        AppSettings settings,
+        DateTimeOffset now,
+        string? clockFormat = null) =>
         settings.PauseIndefinitely
             ? "Reminders are paused until resumed"
             : settings.PauseUntil is { } until && until > now
-                ? $"Reminders paused until {until.ToLocalTime():h:mm tt}"
+                ? "Reminders paused until " +
+                  TimeFormatPolicy.FormatTime(
+                      until.ToLocalTime(),
+                      clockFormat ?? settings.ClockFormat)
                 : null;
 }
 

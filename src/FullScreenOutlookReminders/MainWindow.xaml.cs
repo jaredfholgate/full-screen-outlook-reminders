@@ -94,6 +94,11 @@ public partial class MainWindow : Window
                 ThemePolicy.Dark => 2,
                 _ => 0,
             };
+        ClockFormatComboBox.SelectedIndex =
+            TimeFormatPolicy.Normalize(coordinator.Settings.ClockFormat) ==
+            TimeFormatPolicy.TwelveHour
+                ? 1
+                : 0;
         var responseStatuses = ResponseStatusPolicy.Normalize(
             coordinator.Settings.IncludedResponseStatuses);
         AcceptedResponseCheckBox.IsChecked = responseStatuses.Contains("Accepted");
@@ -255,6 +260,9 @@ public partial class MainWindow : Window
                     2 => ThemePolicy.Dark,
                     _ => ThemePolicy.System,
                 },
+                ClockFormat = ClockFormatComboBox.SelectedIndex == 1
+                    ? TimeFormatPolicy.TwelveHour
+                    : TimeFormatPolicy.TwentyFourHour,
             };
             await coordinator.UpdateSettingsAsync(settings);
             startup.SetEnabled(settings.StartWithWindows);

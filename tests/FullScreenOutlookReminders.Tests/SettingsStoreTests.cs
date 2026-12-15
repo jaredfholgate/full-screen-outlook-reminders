@@ -28,6 +28,7 @@ public sealed class SettingsStoreTests
             Theme = "Light",
             PlayReminderSound = false,
             ReminderSound = "Asterisk",
+            ClockFormat = TimeFormatPolicy.TwelveHour,
             CustomReminderSoundName = "focus-chime.wav",
             PrivacyMode = true,
             PauseUntil = DateTimeOffset.Parse(
@@ -74,6 +75,9 @@ public sealed class SettingsStoreTests
             Assert.Null(actual.CustomReminderSoundName);
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
+            Assert.Equal(
+                TimeFormatPolicy.TwentyFourHour,
+                actual.ClockFormat);
         }
         finally
         {

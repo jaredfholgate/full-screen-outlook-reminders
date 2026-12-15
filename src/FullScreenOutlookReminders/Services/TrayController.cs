@@ -19,6 +19,7 @@ public sealed class TrayController : IDisposable
     private readonly Func<string?> pauseStatus;
     private readonly Action<TimeSpan?> pause;
     private readonly Action resume;
+    private readonly Func<string> clockFormat;
     private readonly Func<bool> privacyMode;
     private readonly Action exit;
 
@@ -32,6 +33,7 @@ public sealed class TrayController : IDisposable
         Func<string?> pauseStatus,
         Action<TimeSpan?> pause,
         Action resume,
+        Func<string> clockFormat,
         Func<bool> privacyMode,
         Action exit)
     {
@@ -44,6 +46,7 @@ public sealed class TrayController : IDisposable
         this.pauseStatus = pauseStatus;
         this.pause = pause;
         this.resume = resume;
+        this.clockFormat = clockFormat;
         this.privacyMode = privacyMode;
         this.exit = exit;
         applicationIcon = Environment.ProcessPath is { } processPath
@@ -94,7 +97,10 @@ public sealed class TrayController : IDisposable
         {
             foreach (var meeting in calendar.Events)
             {
-                var label = MeetingPrivacy.TrayLabel(meeting, privacyMode());
+                var label = MeetingPrivacy.TrayLabel(
+                    meeting,
+                    privacyMode(),
+                    clockFormat());
                 menu.Items.Add(label, null, (_, _) => preview(meeting));
             }
         }

@@ -10,20 +10,33 @@ public static class MeetingPrivacy
 
     public static string TrayLabel(
         CalendarEvent calendarEvent,
-        bool privacyMode) =>
-        $"{calendarEvent.Start.ToLocalTime():ddd h:mm tt}  " +
+        bool privacyMode,
+        string? clockFormat = null) =>
+        $"{calendarEvent.Start.ToLocalTime():ddd} " +
+        TimeFormatPolicy.FormatTime(
+            calendarEvent.Start.ToLocalTime(),
+            clockFormat) +
+        "  " +
         (privacyMode ? "Meeting" : Truncate(calendarEvent.Subject));
 
     public static string Tooltip(
         CalendarEvent calendarEvent,
         bool privacyMode,
-        bool revealed) =>
+        bool revealed,
+        string? clockFormat = null) =>
         privacyMode && !revealed
-            ? calendarEvent.Start.ToLocalTime().ToString(
-                "dddd, d MMMM · h:mm tt")
+            ? Detailed(calendarEvent.Start, clockFormat)
             : $"{calendarEvent.Subject}\n" +
-              calendarEvent.Start.ToLocalTime().ToString(
-                  "dddd, d MMMM · h:mm tt");
+              Detailed(calendarEvent.Start, clockFormat);
+
+    private static string Detailed(
+        DateTimeOffset value,
+        string? clockFormat)
+    {
+        var local = value.ToLocalTime();
+        return $"{local:dddd, d MMMM} · " +
+            TimeFormatPolicy.FormatTime(local, clockFormat);
+    }
 
     private static string Truncate(string value) =>
         value.Length <= 60 ? value : value[..57] + "...";
