@@ -8,12 +8,36 @@ param(
 $ErrorActionPreference = 'Stop'
 $Repository = 'jaredfholgate/into-focus'
 $Executable = 'FullScreenOutlookReminders.exe'
-$Manifest = 'FullScreenOutlookReminders-win-x64.sha256'
 $Notice = 'THIRD-PARTY-NOTICES.txt'
+$Readme = 'README.md'
 $InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\FullScreenOutlookReminders'
 $Headers = @{
     Accept = 'application/vnd.github+json'
     'User-Agent' = 'IntoFocus-Installer'
+}
+$PackageLimits = @{
+    $Executable = 200MB
+    $Notice = 1MB
+    $Readme = 1MB
+}
+
+function Get-RuntimeIdentifier(
+    [string]$NativeArchitecture = $env:PROCESSOR_ARCHITEW6432,
+    [string]$ProcessArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString())
+{
+    $architecture = if ([string]::IsNullOrWhiteSpace($NativeArchitecture)) {
+        $ProcessArchitecture
+    }
+    else {
+        $NativeArchitecture
+    }
+    switch ($architecture.ToUpperInvariant())
+    {
+        'ARM64' { return 'win-arm64' }
+        'AMD64' { return 'win-x64' }
+        'X64' { return 'win-x64' }
+        default { throw "Into Focus does not publish an archive for Windows $architecture." }
+    }
 }
 
 function Read-Manifest([string]$Path, [string[]]$Required)
@@ -25,7 +49,12 @@ function Read-Manifest([string]$Path, [string[]]$Required)
         {
             throw "Invalid checksum manifest line: $line"
         }
-        $hashes[$Matches[2]] = $Matches[1].ToUpperInvariant()
+        $name = $Matches[2]
+        if ($hashes.ContainsKey($name))
+        {
+            throw "The checksum manifest repeats $name."
+        }
+        $hashes[$name] = $Matches[1].ToUpperInvariant()
     }
     foreach ($name in $Required)
     {
@@ -46,6 +75,230 @@ function Assert-FileHash([string]$Path, [string]$Expected)
     }
 }
 
+function Expand-VerifiedPackage(
+    [string]$ArchivePath,
+    [string]$Destination,
+    [hashtable]$Hashes,
+    [switch]$LegacyManifest)
+{
+    Add-Type -AssemblyName System.IO.Compression
+    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+    $seen = @{}
+    $stream = [System.IO.File]::OpenRead($ArchivePath)
+    try
+    {
+        $zip = [System.IO.Compression.ZipArchive]::new(
+            $stream,
+            [System.IO.Compression.ZipArchiveMode]::Read)
+        try
+        {
+            if ($zip.Entries.Count -ne $PackageLimits.Count)
+            {
+                throw 'The release archive does not contain the expected files.'
+            }
+            foreach ($entry in $zip.Entries)
+            {
+                $name = $entry.FullName
+                if (-not $PackageLimits.ContainsKey($name) -or
+                    [System.IO.Path]::IsPathRooted($name) -or
+                    $name.Contains('/') -or
+                    $name.Contains('\'))
+                {
+                    throw 'The release archive contains an unexpected path.'
+                }
+                if ($seen.ContainsKey($name))
+                {
+                    throw "The release archive repeats $name."
+                }
+                $fileType = ($entry.ExternalAttributes -shr 16) -band 0xF000
+                if ($fileType -eq 0xA000)
+                {
+                    throw 'The release archive contains a symbolic link.'
+                }
+                if ($entry.Length -gt $PackageLimits[$name] -or $entry.Length -lt 0)
+                {
+                    throw "The release archive entry $name is too large."
+                }
+                $seen[$name] = $true
+                $target = Join-Path $Destination $name
+                $input = $entry.Open()
+                $output = [System.IO.File]::Create($target)
+                try
+                {
+                    $buffer = [byte[]]::new(81920)
+                    $copied = 0
+                    while (($read = $input.Read($buffer, 0, $buffer.Length)) -gt 0)
+                    {
+                        $copied += $read
+                        if ($copied -gt $PackageLimits[$name])
+                        {
+                            throw "The release archive entry $name is too large."
+                        }
+                        $output.Write($buffer, 0, $read)
+                    }
+                }
+                finally
+                {
+                    $output.Dispose()
+                    $input.Dispose()
+                }
+            }
+        }
+        finally
+        {
+            $zip.Dispose()
+        }
+    }
+    finally
+    {
+        $stream.Dispose()
+    }
+    foreach ($name in $PackageLimits.Keys)
+    {
+        if (-not $seen.ContainsKey($name))
+        {
+            throw "The release archive is missing $name."
+        }
+        if ($Hashes.ContainsKey($name))
+        {
+            Assert-FileHash (Join-Path $Destination $name) $Hashes[$name]
+        }
+        elseif (-not $LegacyManifest -or $name -ne $Readme)
+        {
+            throw "The checksum manifest is missing $name."
+        }
+    }
+}
+
+function Install-StagedFiles(
+    [string]$Source,
+    [string]$Destination,
+    [string]$Backup,
+    [hashtable]$Hashes,
+    [scriptblock]$AfterInstall)
+{
+    New-Item -ItemType Directory -Force -Path $Destination, $Backup | Out-Null
+    $hadFiles = @{}
+    foreach ($name in $PackageLimits.Keys)
+    {
+        $target = Join-Path $Destination $name
+        $hadFiles[$name] = Test-Path -LiteralPath $target
+        if ($hadFiles[$name])
+        {
+            Copy-Item -LiteralPath $target `
+                -Destination (Join-Path $Backup $name) -Force
+        }
+        Copy-Item -LiteralPath (Join-Path $Source $name) `
+            -Destination "$target.installing" -Force
+        if ($Hashes.ContainsKey($name))
+        {
+            Assert-FileHash "$target.installing" $Hashes[$name]
+        }
+    }
+    try
+    {
+        foreach ($name in $PackageLimits.Keys)
+        {
+            Move-Item -LiteralPath (
+                Join-Path $Destination "$name.installing") `
+                -Destination (Join-Path $Destination $name) -Force
+        }
+        foreach ($name in $PackageLimits.Keys)
+        {
+            if ($Hashes.ContainsKey($name))
+            {
+                Assert-FileHash (Join-Path $Destination $name) $Hashes[$name]
+            }
+        }
+        if ($null -ne $AfterInstall)
+        {
+            & $AfterInstall
+        }
+    }
+    catch
+    {
+        foreach ($name in $PackageLimits.Keys)
+        {
+            $target = Join-Path $Destination $name
+            $previous = Join-Path $Backup $name
+            if ($hadFiles[$name])
+            {
+                Copy-Item -LiteralPath $previous -Destination $target -Force
+            }
+            elseif (Test-Path -LiteralPath $target)
+            {
+                Remove-Item -LiteralPath $target -Force
+            }
+            Remove-Item -LiteralPath "$target.installing" -Force `
+                -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+}
+
+function New-TestArchive(
+    [string]$Path,
+    [string[]]$Entries,
+    [int]$FinalEntryAttributes = 0)
+{
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $stream = [System.IO.File]::Create($Path)
+    try
+    {
+        $zip = [System.IO.Compression.ZipArchive]::new(
+            $stream,
+            [System.IO.Compression.ZipArchiveMode]::Create)
+        try
+        {
+            foreach ($name in $Entries)
+            {
+                $entry = $zip.CreateEntry($name)
+                if ($entry.FullName -eq $Entries[-1])
+                {
+                    $entry.ExternalAttributes = $FinalEntryAttributes
+                }
+                $writer = [System.IO.StreamWriter]::new($entry.Open())
+                try
+                {
+                    $writer.Write($name)
+                }
+                finally
+                {
+                    $writer.Dispose()
+                }
+            }
+        }
+        finally
+        {
+            $zip.Dispose()
+        }
+    }
+    finally
+    {
+        $stream.Dispose()
+    }
+}
+
+function Assert-ArchiveRejected(
+    [string]$ArchivePath,
+    [string]$Destination,
+    [hashtable]$Hashes)
+{
+    try
+    {
+        Expand-VerifiedPackage $ArchivePath $Destination $Hashes
+        throw 'The self-test did not reject the unsafe archive.'
+    }
+    catch
+    {
+        if ($_.Exception.Message -eq 'The self-test did not reject the unsafe archive.')
+        {
+            throw
+        }
+    }
+}
+
 function Invoke-SelfTest
 {
     $root = Join-Path ([System.IO.Path]::GetTempPath()) (
@@ -53,34 +306,137 @@ function Invoke-SelfTest
     New-Item -ItemType Directory -Force -Path $root | Out-Null
     try
     {
-        $executablePath = Join-Path $root $Executable
-        $noticePath = Join-Path $root $Notice
-        [System.IO.File]::WriteAllText($executablePath, 'executable fixture')
-        [System.IO.File]::WriteAllText($noticePath, 'notice fixture')
-        $executableHash = (Get-FileHash -LiteralPath $executablePath -Algorithm SHA256).Hash
-        $noticeHash = (Get-FileHash -LiteralPath $noticePath -Algorithm SHA256).Hash
-        $manifestPath = Join-Path $root $Manifest
-        Set-Content -LiteralPath $manifestPath -Encoding Ascii -Value @(
-            "$executableHash  $Executable"
-            "$noticeHash  $Notice"
+        if ((Get-RuntimeIdentifier -NativeArchitecture 'ARM64' -ProcessArchitecture 'X64') -ne
+            'win-arm64' -or
+            (Get-RuntimeIdentifier -NativeArchitecture '' -ProcessArchitecture 'X64') -ne
+            'win-x64')
+        {
+            throw 'The architecture selection self-test failed.'
+        }
+        $source = Join-Path $root 'source'
+        New-Item -ItemType Directory -Force -Path $source | Out-Null
+        foreach ($name in $PackageLimits.Keys)
+        {
+            [System.IO.File]::WriteAllText((Join-Path $source $name), "$name fixture")
+        }
+        $archive = Join-Path $root 'FullScreenOutlookReminders-win-x64.zip'
+        Compress-Archive -Path (
+            $PackageLimits.Keys | ForEach-Object { Join-Path $source $_ }) `
+            -DestinationPath $archive
+        $manifest = Join-Path $root 'manifest.sha256'
+        $hashLines = @(
+            "$((Get-FileHash $archive -Algorithm SHA256).Hash)  $(Split-Path $archive -Leaf)"
         )
-        $parsed = Read-Manifest $manifestPath @($Executable, $Notice)
-        Assert-FileHash $executablePath $parsed[$Executable]
-        Assert-FileHash $noticePath $parsed[$Notice]
-        $rejected = $false
+        foreach ($name in $PackageLimits.Keys)
+        {
+            $hashLines += "$((Get-FileHash (Join-Path $source $name) -Algorithm SHA256).Hash)  $name"
+        }
+        Set-Content -LiteralPath $manifest -Encoding Ascii -Value $hashLines
+        $parsed = Read-Manifest $manifest @(
+            (Split-Path $archive -Leaf),
+            $Executable,
+            $Notice,
+            $Readme)
+        Assert-FileHash $archive $parsed[(Split-Path $archive -Leaf)]
+        $extracted = Join-Path $root 'extracted'
+        Expand-VerifiedPackage $archive $extracted $parsed
+        $legacyHashes = @{}
+        foreach ($name in @($Executable, $Notice))
+        {
+            $legacyHashes[$name] = $parsed[$name]
+        }
+        Expand-VerifiedPackage $archive (Join-Path $root 'legacy-extracted') `
+            $legacyHashes -LegacyManifest
+
+        $installed = Join-Path $root 'installed'
+        New-Item -ItemType Directory -Force -Path $installed | Out-Null
+        foreach ($name in $PackageLimits.Keys)
+        {
+            [System.IO.File]::WriteAllText(
+                (Join-Path $installed $name),
+                "$name previous")
+        }
         try
         {
-            Assert-FileHash $noticePath $parsed[$Executable]
+            Install-StagedFiles $source $installed (Join-Path $root 'rollback') $parsed {
+                throw 'Simulated post-install failure.'
+            }
+            throw 'The self-test did not exercise installer rollback.'
         }
         catch
         {
-            $rejected = $true
+            if ($_.Exception.Message -eq 'The self-test did not exercise installer rollback.')
+            {
+                throw
+            }
         }
-        if (-not $rejected)
+        foreach ($name in $PackageLimits.Keys)
         {
+            if ([System.IO.File]::ReadAllText((Join-Path $installed $name)) -ne
+                "$name previous")
+            {
+                throw "Installer rollback did not restore $name."
+            }
+        }
+
+        $unsafe = Join-Path $root 'unsafe.zip'
+        New-TestArchive $unsafe @('../outside.txt', $Executable, $Notice)
+        Assert-ArchiveRejected $unsafe (Join-Path $root 'unsafe-output') $parsed
+
+        $absolute = Join-Path $root 'absolute.zip'
+        New-TestArchive $absolute @('/absolute.txt', $Executable, $Notice)
+        Assert-ArchiveRejected $absolute (Join-Path $root 'absolute-output') $parsed
+
+        $duplicate = Join-Path $root 'duplicate.zip'
+        New-TestArchive $duplicate @($Executable, $Readme, $Readme)
+        Assert-ArchiveRejected $duplicate (Join-Path $root 'duplicate-output') $parsed
+
+        $symlink = Join-Path $root 'symlink.zip'
+        $unsignedAttributes = [uint32]::Parse(
+            'A1FF0000',
+            [System.Globalization.NumberStyles]::HexNumber)
+        $symlinkAttributes = [System.BitConverter]::ToInt32(
+            [System.BitConverter]::GetBytes($unsignedAttributes),
+            0)
+        New-TestArchive $symlink @($Executable, $Notice, $Readme) `
+            $symlinkAttributes
+        Assert-ArchiveRejected $symlink (Join-Path $root 'symlink-output') $parsed
+
+        $oversizedSource = Join-Path $root 'oversized-source'
+        New-Item -ItemType Directory -Force -Path $oversizedSource | Out-Null
+        [System.IO.File]::WriteAllText(
+            (Join-Path $oversizedSource $Executable),
+            'executable')
+        [System.IO.File]::WriteAllText(
+            (Join-Path $oversizedSource $Notice),
+            'notice')
+        [System.IO.File]::WriteAllBytes(
+            (Join-Path $oversizedSource $Readme),
+            [byte[]]::new(1MB + 1))
+        $oversized = Join-Path $root 'oversized.zip'
+        Compress-Archive -Path (
+            $PackageLimits.Keys |
+                ForEach-Object { Join-Path $oversizedSource $_ }) `
+            -DestinationPath $oversized
+        Assert-ArchiveRejected $oversized (Join-Path $root 'oversized-output') $parsed
+
+        $tampered = Join-Path $root 'tampered.zip'
+        Copy-Item $archive $tampered
+        $badHashes = @{} + $parsed
+        $badHashes[(Split-Path $tampered -Leaf)] = ('0' * 64)
+        try
+        {
+            Assert-FileHash $tampered $badHashes[(Split-Path $tampered -Leaf)]
             throw 'The self-test did not reject a checksum mismatch.'
         }
-        Write-Output 'Installer checksum self-test passed.'
+        catch
+        {
+            if ($_.Exception.Message -eq 'The self-test did not reject a checksum mismatch.')
+            {
+                throw
+            }
+        }
+        Write-Output 'Installer architecture, archive, extraction, checksum, and rollback self-tests passed.'
     }
     finally
     {
@@ -123,15 +479,18 @@ if ($SelfTest)
 
 $release = Get-Release
 $tag = $release.tag_name
+$rid = Get-RuntimeIdentifier
+$archive = "FullScreenOutlookReminders-$rid.zip"
+$manifest = "FullScreenOutlookReminders-$rid.sha256"
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) (
     "into-focus-$tag-" + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $staging 'backup'
-New-Item -ItemType Directory -Force -Path $backup | Out-Null
+$contents = Join-Path $staging 'contents'
+New-Item -ItemType Directory -Force -Path $backup, $contents | Out-Null
 
 try
 {
-    $assetNames = @($Executable, $Manifest, $Notice)
-    foreach ($name in $assetNames)
+    foreach ($name in @($archive, $manifest))
     {
         $expectedUrl =
             "https://github.com/$Repository/releases/download/$tag/$name"
@@ -144,22 +503,35 @@ try
             -Uri $expectedUrl `
             -OutFile (Join-Path $staging $name)
     }
-    if ((Get-Item -LiteralPath (Join-Path $staging $Executable)).Length -gt (250MB))
+    if ((Get-Item -LiteralPath (Join-Path $staging $archive)).Length -gt (200MB))
     {
-        throw 'The downloaded executable is unexpectedly large.'
+        throw 'The downloaded release archive is unexpectedly large.'
     }
-    if ((Get-Item -LiteralPath (Join-Path $staging $Manifest)).Length -gt (64KB))
+    if ((Get-Item -LiteralPath (Join-Path $staging $manifest)).Length -gt (64KB))
     {
         throw 'The downloaded checksum manifest is unexpectedly large.'
     }
-    if ((Get-Item -LiteralPath (Join-Path $staging $Notice)).Length -gt (1MB))
-    {
-        throw 'The downloaded notice is unexpectedly large.'
-    }
 
-    $hashes = Read-Manifest (Join-Path $staging $Manifest) @($Executable, $Notice)
-    Assert-FileHash (Join-Path $staging $Executable) $hashes[$Executable]
-    Assert-FileHash (Join-Path $staging $Notice) $hashes[$Notice]
+    $hashes = Read-Manifest (Join-Path $staging $manifest) @(
+        $Executable,
+        $Notice)
+    $releaseVersion = [Version]($tag.TrimStart('v', 'V'))
+    $legacyManifest = -not $hashes.ContainsKey($archive) -or
+        -not $hashes.ContainsKey($Readme)
+    if ($legacyManifest)
+    {
+        if ($rid -ne 'win-x64' -or $releaseVersion -gt [Version]'0.3.0')
+        {
+            throw 'The release archive is missing a complete checksum manifest.'
+        }
+        Expand-VerifiedPackage (Join-Path $staging $archive) $contents `
+            $hashes -LegacyManifest
+    }
+    else
+    {
+        Assert-FileHash (Join-Path $staging $archive) $hashes[$archive]
+        Expand-VerifiedPackage (Join-Path $staging $archive) $contents $hashes
+    }
 
     $installedExecutable = Join-Path $InstallDirectory $Executable
     $running = @(Get-CimInstance Win32_Process -Filter "Name='$Executable'" |
@@ -169,33 +541,7 @@ try
         throw 'Exit Into Focus from the tray before running this installer.'
     }
 
-    New-Item -ItemType Directory -Force -Path $InstallDirectory | Out-Null
-    $hadExecutable = Test-Path -LiteralPath $installedExecutable
-    $installedNotice = Join-Path $InstallDirectory $Notice
-    $hadNotice = Test-Path -LiteralPath $installedNotice
-    if ($hadExecutable)
-    {
-        Copy-Item -LiteralPath $installedExecutable -Destination (
-            Join-Path $backup $Executable) -Force
-    }
-    if ($hadNotice)
-    {
-        Copy-Item -LiteralPath $installedNotice -Destination (
-            Join-Path $backup $Notice) -Force
-    }
-
-    try
-    {
-        [System.IO.File]::Copy(
-            (Join-Path $staging $Executable),
-            $installedExecutable,
-            $true)
-        [System.IO.File]::Copy(
-            (Join-Path $staging $Notice),
-            $installedNotice,
-            $true)
-        Assert-FileHash $installedExecutable $hashes[$Executable]
-        Assert-FileHash $installedNotice $hashes[$Notice]
+    Install-StagedFiles $contents $InstallDirectory $backup $hashes {
         if (-not $NoStart)
         {
             $started = Start-Process -FilePath $installedExecutable `
@@ -204,34 +550,17 @@ try
             $started.Refresh()
             if ($started.HasExited -or -not $started.Responding)
             {
+                if (-not $started.HasExited)
+                {
+                    Stop-Process -Id $started.Id -Force
+                    $started.WaitForExit()
+                }
                 throw 'The installed release did not remain responsive after starting.'
             }
         }
     }
-    catch
-    {
-        if ($hadExecutable)
-        {
-            Copy-Item -LiteralPath (Join-Path $backup $Executable) `
-                -Destination $installedExecutable -Force
-        }
-        elseif (Test-Path -LiteralPath $installedExecutable)
-        {
-            Remove-Item -LiteralPath $installedExecutable -Force
-        }
-        if ($hadNotice)
-        {
-            Copy-Item -LiteralPath (Join-Path $backup $Notice) `
-                -Destination $installedNotice -Force
-        }
-        elseif (Test-Path -LiteralPath $installedNotice)
-        {
-            Remove-Item -LiteralPath $installedNotice -Force
-        }
-        throw
-    }
 
-    Write-Output "Installed Into Focus $tag at $InstallDirectory."
+    Write-Output "Installed Into Focus $tag for $rid at $InstallDirectory."
 }
 finally
 {

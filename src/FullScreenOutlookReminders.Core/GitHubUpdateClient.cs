@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,7 +15,9 @@ public sealed record AvailableUpdate(
     Uri ReleasePage,
     Uri Executable,
     Uri Notice,
-    Uri Checksums);
+    Uri Checksums,
+    Uri? Archive = null,
+    Uri? ArchiveChecksums = null);
 
 public sealed record UpdateCheckResult(
     Version? LatestVersion,
@@ -25,14 +29,21 @@ public sealed record StagedUpdate(
     string NoticePath,
     string DirectoryPath,
     string ExecutableHash,
-    string NoticeHash);
+    string NoticeHash,
+    string? ReadmePath = null,
+    string? ReadmeHash = null);
 
 public sealed partial class GitHubUpdateClient
 {
     public const string ExecutableAsset = "FullScreenOutlookReminders.exe";
     public const string NoticeAsset = "THIRD-PARTY-NOTICES.txt";
+    public const string ReadmeAsset = "README.md";
     public const string ChecksumAsset = "FullScreenOutlookReminders-win-x64.sha256";
 
+    private const long MaxArchiveBytes = 200L * 1024 * 1024;
+    private const long MaxPackageBytes = 250L * 1024 * 1024;
+    private const long MaxExecutableBytes = 200L * 1024 * 1024;
+    private const long MaxDocumentationBytes = 1024 * 1024;
     private const string RepositoryPath = "/jaredfholgate/into-focus";
     private static readonly Uri Repository =
         new("https://api.github.com/repos/jaredfholgate/into-focus");
@@ -74,6 +85,9 @@ public sealed partial class GitHubUpdateClient
         Directory.CreateDirectory(directory);
         try
         {
+            if (update.Archive is not null)
+                return await StageArchiveAsync(update, directory, cancellationToken);
+
             var manifest = Encoding.UTF8.GetString(
                 await DownloadAsync(update.Checksums, maxBytes: 64 * 1024, cancellationToken));
             var hashes = ParseChecksums(manifest);
@@ -106,7 +120,10 @@ public sealed partial class GitHubUpdateClient
         }
     }
 
-    public static AvailableUpdate? Parse(string json, Version currentVersion)
+    public static AvailableUpdate? Parse(
+        string json,
+        Version currentVersion,
+        Architecture? osArchitecture = null)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -128,13 +145,31 @@ public sealed partial class GitHubUpdateClient
                 asset => asset.Name!,
                 asset => RequiredAssetUri(asset.Url, tag, asset.Name!),
                 StringComparer.Ordinal);
+        var archiveName = UpdateArchitecture.ArchiveAsset(osArchitecture);
+        var archiveChecksumsName = UpdateArchitecture.ChecksumAsset(osArchitecture);
+        var architecture = osArchitecture ?? RuntimeInformation.OSArchitecture;
+        var archive = assets.TryGetValue(archiveName, out var archiveUri)
+            ? archiveUri
+            : architecture == Architecture.Arm64
+                ? throw new InvalidDataException($"The release is missing {archiveName}.")
+                : null;
+        var archiveChecksums = assets.TryGetValue(
+            archiveChecksumsName,
+            out var archiveChecksumsUri)
+            ? archiveChecksumsUri
+            : architecture == Architecture.Arm64
+                ? throw new InvalidDataException(
+                    $"The release is missing {archiveChecksumsName}.")
+                : null;
         return new AvailableUpdate(
             availableVersion,
             tag,
             releasePage,
             RequireAsset(assets, ExecutableAsset),
             RequireAsset(assets, NoticeAsset),
-            RequireAsset(assets, ChecksumAsset));
+            RequireAsset(assets, ChecksumAsset),
+            archive,
+            archiveChecksums);
     }
 
     public static IReadOnlyDictionary<string, string> ParseChecksums(string manifest)
@@ -148,12 +183,153 @@ public sealed partial class GitHubUpdateClient
             if (!match.Success)
                 throw new InvalidDataException("The release checksum file is invalid.");
             var fileName = match.Groups["name"].Value;
-            if (fileName is ExecutableAsset or NoticeAsset)
-                checksums[fileName] = match.Groups["hash"].Value.ToUpperInvariant();
+            if (!checksums.TryAdd(
+                    fileName,
+                    match.Groups["hash"].Value.ToUpperInvariant()))
+            {
+                throw new InvalidDataException(
+                    $"The release checksum file repeats {fileName}.");
+            }
         }
         if (!checksums.ContainsKey(ExecutableAsset) || !checksums.ContainsKey(NoticeAsset))
             throw new InvalidDataException("The release checksum file is missing required assets.");
         return checksums;
+    }
+
+    private async Task<StagedUpdate> StageArchiveAsync(
+        AvailableUpdate update,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        if (update.ArchiveChecksums is null)
+            throw new InvalidDataException("The update archive has no checksum manifest.");
+        var manifest = Encoding.UTF8.GetString(
+            await DownloadAsync(
+                update.ArchiveChecksums,
+                maxBytes: 64 * 1024,
+                cancellationToken));
+        var hashes = ParseChecksums(manifest);
+        var archiveName = Path.GetFileName(update.Archive!.LocalPath);
+        var archiveHash = RequireChecksum(hashes, archiveName);
+        var archiveBytes = await DownloadAsync(
+            update.Archive,
+            MaxArchiveBytes,
+            cancellationToken);
+        if (!Convert.ToHexString(SHA256.HashData(archiveBytes)).Equals(
+                archiveHash,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"The downloaded {archiveName} failed its checksum.");
+        }
+
+        var limits = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            [ExecutableAsset] = MaxExecutableBytes,
+            [NoticeAsset] = MaxDocumentationBytes,
+            [ReadmeAsset] = MaxDocumentationBytes,
+        };
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        long totalBytes = 0;
+        using (var archive = new ZipArchive(new MemoryStream(archiveBytes), ZipArchiveMode.Read))
+        {
+            if (archive.Entries.Count != limits.Count)
+                throw new InvalidDataException(
+                    "The update archive does not contain the expected files.");
+            foreach (var entry in archive.Entries)
+            {
+                if (!limits.TryGetValue(entry.FullName, out var limit) ||
+                    Path.IsPathRooted(entry.FullName) ||
+                    entry.FullName.Contains('/', StringComparison.Ordinal) ||
+                    entry.FullName.Contains('\\', StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        "The update archive contains an unexpected path.");
+                }
+                if (!paths.TryAdd(
+                        entry.FullName,
+                        Path.Combine(directory, entry.FullName)))
+                {
+                    throw new InvalidDataException(
+                        $"The update archive repeats {entry.FullName}.");
+                }
+                if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
+                    throw new InvalidDataException(
+                        "The update archive contains a symbolic link.");
+                if (entry.Length > limit || entry.Length < 0)
+                    throw new InvalidDataException(
+                        $"The update archive entry {entry.FullName} is too large.");
+                totalBytes += entry.Length;
+                if (totalBytes > MaxPackageBytes)
+                    throw new InvalidDataException(
+                        "The update archive expands beyond the size limit.");
+                await using var input = entry.Open();
+                await CopyLimitedAsync(
+                    input,
+                    paths[entry.FullName],
+                    limit,
+                    cancellationToken);
+            }
+        }
+        foreach (var expected in limits.Keys)
+        {
+            if (!paths.TryGetValue(expected, out var path))
+                throw new InvalidDataException(
+                    $"The update archive is missing {expected}.");
+            if (!IsHash(path, RequireChecksum(hashes, expected)))
+                throw new InvalidDataException(
+                    $"The extracted {expected} failed its checksum.");
+        }
+        return new StagedUpdate(
+            update.Version,
+            paths[ExecutableAsset],
+            paths[NoticeAsset],
+            directory,
+            RequireChecksum(hashes, ExecutableAsset),
+            RequireChecksum(hashes, NoticeAsset),
+            paths[ReadmeAsset],
+            RequireChecksum(hashes, ReadmeAsset));
+    }
+
+    private static string RequireChecksum(
+        IReadOnlyDictionary<string, string> hashes,
+        string fileName) =>
+        hashes.TryGetValue(fileName, out var hash)
+            ? hash
+            : throw new InvalidDataException(
+                $"The release checksum file is missing {fileName}.");
+
+    private static async Task CopyLimitedAsync(
+        Stream input,
+        string destination,
+        long limit,
+        CancellationToken cancellationToken)
+    {
+        var temporary = destination + ".part";
+        await using (var output = File.Create(temporary))
+        {
+            var buffer = new byte[81920];
+            long copied = 0;
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer, cancellationToken);
+                if (read == 0) break;
+                copied += read;
+                if (copied > limit)
+                    throw new InvalidDataException(
+                        $"The update archive entry {Path.GetFileName(destination)} is too large.");
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+        File.Move(temporary, destination, overwrite: true);
+    }
+
+    private static bool IsHash(string path, string expected)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).Equals(
+            expected,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     internal static Version ParseVersionFromJson(string json)
@@ -182,7 +358,7 @@ public sealed partial class GitHubUpdateClient
 
     private async Task<byte[]> DownloadAsync(
         Uri source,
-        int maxBytes,
+        long maxBytes,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, source);

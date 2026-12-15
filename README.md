@@ -14,18 +14,14 @@ The app is independent and unofficial. Although the author works for Microsoft, 
 
 Requirements: Windows 10 or 11 and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-1. Open [the latest release](https://github.com/jaredfholgate/into-focus/releases/latest).
-1. Download `FullScreenOutlookReminders.exe`, `FullScreenOutlookReminders-win-x64.sha256`, and `THIRD-PARTY-NOTICES.txt`.
-1. Verify the downloaded files against the hashes in the `.sha256` file. Exit Into Focus from its tray menu before replacing an existing executable.
-1. Copy the executable and notice to `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run `FullScreenOutlookReminders.exe`.
-
-For a verified per-user install, download the checked-in [PowerShell installer](https://github.com/jaredfholgate/into-focus/blob/main/tools/Install-IntoFocus.ps1), review it, and run it from its downloaded folder:
+1. Download the checked-in [PowerShell installer](https://github.com/jaredfholgate/into-focus/blob/main/tools/Install-IntoFocus.ps1).
+1. Review the script, then run it from its downloaded folder:
 
 ```powershell
 & .\Install-IntoFocus.ps1
 ```
 
-Pass `-Version v0.2.0` to pin a release or `-NoStart` to install without starting the app. The script downloads only the canonical `jaredfholgate/into-focus` release assets, checks the published SHA-256 manifest, refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back file replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
+The script detects the native Windows architecture, downloads one matching `FullScreenOutlookReminders-win-x64.zip` or `FullScreenOutlookReminders-win-arm64.zip` plus its checksum manifest, validates every file, and performs the per-user install. Users do not download the archive or separate support files manually. Pass `-Version v0.3.0` to pin a release or `-NoStart` to install without starting the app. The installer refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
 
 The executable is currently unsigned. Windows may show a SmartScreen or unknown-publisher warning; continue only after verifying the repository, release, and checksum. On first normal launch, Into Focus starts in the background and can enable **Start with Windows** in Settings. Existing settings, selected calendars, pause state, reminder markers, and WebView2 sign-in remain under `%LOCALAPPDATA%\FullScreenOutlookReminders`.
 
@@ -87,18 +83,20 @@ dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
 
 `--demo-auto-dismiss=3` is available for automated smoke checks. `--demo-no-link` previews the exact-calendar-item fallback, while `--demo-no-item-link` previews the state where Outlook supplied no safe event URL. The demo never contacts Outlook and does not change Windows startup settings.
 
-## Build and install
+## Build
 
 ```powershell
 dotnet restore FullScreenOutlookReminders.slnx
 dotnet build FullScreenOutlookReminders.slnx -c Release
 dotnet test FullScreenOutlookReminders.slnx -c Release
-dotnet publish src\FullScreenOutlookReminders `
-  -c Release -r win-x64 --self-contained `
-  -o artifacts\win-x64
+foreach ($rid in @('win-x64', 'win-arm64')) {
+  dotnet publish src\FullScreenOutlookReminders `
+    -c Release -r $rid --self-contained `
+    -o "artifacts\$rid"
+}
 ```
 
-Copy `artifacts\win-x64\FullScreenOutlookReminders.exe` to a permanent writable folder such as `%LOCALAPPDATA%\Programs\FullScreenOutlookReminders`, then run it. The published executable is self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
+The published executables are self-contained; the WebView2 Runtime must still be installed. While the app is running, Windows lets you pin its taskbar button manually. Windows does not permit an app to silently pin itself.
 
 The calendar refreshes every five minutes, after wake/unlock, and on demand. Calendar ranges and recurrence occurrences are requested in UTC, then displayed in the current Windows local time so daylight-saving changes are respected. A selected calendar that fails to sync is reported while successful calendars continue to work.
 
@@ -108,9 +106,9 @@ The repository was renamed from `jaredfholgate/full-screen-outlook-reminders`. G
 
 ## Continuous integration and releases
 
-The **Build** workflow runs on pull requests and pushes. It restores dependencies, runs the full test suite, and only after tests pass publishes the self-contained `win-x64` executable and required notices as a downloadable workflow artifact.
+The **Build** workflow runs on pull requests and pushes. It restores dependencies, runs the full test suite and installer self-tests, and only after they pass publishes self-contained `win-x64` and native `win-arm64` executables as one ZIP per architecture.
 
-Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds `FullScreenOutlookReminders.exe`, `FullScreenOutlookReminders-win-x64.zip`, `FullScreenOutlookReminders-win-x64.sha256`, and `THIRD-PARTY-NOTICES.txt` to that existing release. The workflow does not create tags or releases. The executable includes .NET; Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
+Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds one ZIP plus checksum manifest for each supported architecture. Each ZIP contains the self-contained executable, README, and third-party notices. Legacy standalone x64 executable/notice/checksum assets remain on releases so already-shipped v0.3.0 updaters can continue to verify and install future versions; they are compatibility assets, not an additional installation method. The workflow does not create tags or releases. ARM64 publishing is cross-compiled on the Windows runner; hardware runtime validation is not performed in CI. Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
 
 ## Attribution
 

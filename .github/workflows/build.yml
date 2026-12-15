@@ -29,21 +29,42 @@ jobs:
       - name: Test
         run: dotnet test FullScreenOutlookReminders.slnx -c Release --no-restore --verbosity normal
 
-      - name: Publish self-contained app
-        run: >-
-          dotnet publish src\FullScreenOutlookReminders\FullScreenOutlookReminders.csproj
-          -c Release
-          -r win-x64
-          --self-contained true
-          -o artifacts\win-x64
+      - name: Test installer
+        shell: pwsh
+        run: .\tools\Install-IntoFocus.ps1 -SelfTest
 
-      - name: Upload Windows artifact
+      - name: Publish self-contained apps
+        shell: pwsh
+        run: |
+          foreach ($rid in @('win-x64', 'win-arm64')) {
+            dotnet publish src\FullScreenOutlookReminders\FullScreenOutlookReminders.csproj `
+              -c Release `
+              -r $rid `
+              --self-contained true `
+              -o "artifacts\$rid"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Publish failed for $rid."
+            }
+          }
+
+      - name: Package Windows archives
+        shell: pwsh
+        run: |
+          foreach ($rid in @('win-x64', 'win-arm64')) {
+            Compress-Archive `
+              -Path "artifacts\$rid\FullScreenOutlookReminders.exe", `
+                    "artifacts\$rid\README.md", `
+                    "artifacts\$rid\THIRD-PARTY-NOTICES.txt" `
+              -DestinationPath "artifacts\FullScreenOutlookReminders-$rid.zip" `
+              -Force
+          }
+
+      - name: Upload Windows archives
         uses: actions/upload-artifact@v4
         with:
-          name: FullScreenOutlookReminders-win-x64
+          name: FullScreenOutlookReminders-Windows
           if-no-files-found: error
           retention-days: 14
           path: |
-            artifacts\win-x64\FullScreenOutlookReminders.exe
-            artifacts\win-x64\README.md
-            artifacts\win-x64\THIRD-PARTY-NOTICES.txt
+            artifacts\FullScreenOutlookReminders-win-x64.zip
+            artifacts\FullScreenOutlookReminders-win-arm64.zip
