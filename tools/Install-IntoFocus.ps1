@@ -7,10 +7,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Repository = 'jaredfholgate/into-focus'
-$Executable = 'FullScreenOutlookReminders.exe'
+$Executable = 'IntoFocus.exe'
 $Notice = 'THIRD-PARTY-NOTICES.txt'
 $Readme = 'README.md'
-$InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\FullScreenOutlookReminders'
+$InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\IntoFocus'
 $Headers = @{
     Accept = 'application/vnd.github+json'
     'User-Agent' = 'IntoFocus-Installer'
@@ -319,7 +319,7 @@ function Invoke-SelfTest
         {
             [System.IO.File]::WriteAllText((Join-Path $source $name), "$name fixture")
         }
-        $archive = Join-Path $root 'FullScreenOutlookReminders-win-x64.zip'
+        $archive = Join-Path $root 'IntoFocus-win-x64.zip'
         Compress-Archive -Path (
             $PackageLimits.Keys | ForEach-Object { Join-Path $source $_ }) `
             -DestinationPath $archive
@@ -480,8 +480,8 @@ if ($SelfTest)
 $release = Get-Release
 $tag = $release.tag_name
 $rid = Get-RuntimeIdentifier
-$archive = "FullScreenOutlookReminders-$rid.zip"
-$manifest = "FullScreenOutlookReminders-$rid.sha256"
+$archive = "IntoFocus-$rid.zip"
+$manifest = "IntoFocus-$rid.sha256"
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) (
     "into-focus-$tag-" + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $staging 'backup'

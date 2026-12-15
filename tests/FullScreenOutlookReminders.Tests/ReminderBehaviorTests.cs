@@ -147,6 +147,39 @@ public sealed class ReminderBehaviorTests
     }
 
     [Fact]
+    public void ManualPreview_CloseDoesNotSuppressFutureAutomaticReminder()
+    {
+        var meeting = Event("meeting", Now.AddMinutes(10));
+        var queue = new ReminderWindowQueue();
+
+        Assert.True(queue.TryEnqueue(meeting, isManualPreview: true));
+        Assert.True(queue.TryActivateNext(
+            out _,
+            out var wasManual,
+            allowAutomatic: false));
+        Assert.True(wasManual);
+        queue.CompleteActive();
+
+        Assert.False(ReminderClosePolicy.ShouldMarkShown(wasManual));
+        Assert.True(queue.TryEnqueue(meeting));
+        Assert.True(queue.TryActivateNext(
+            out _,
+            out var isAutomaticManual,
+            allowAutomatic: true));
+        Assert.False(isAutomaticManual);
+        Assert.True(ReminderClosePolicy.ShouldMarkShown(isAutomaticManual));
+    }
+
+    [Fact]
+    public void ManualPreview_UsesCloseSemantics()
+    {
+        Assert.Equal("Close", ReminderClosePolicy.ActionLabel(true));
+        Assert.Equal("Press Esc to close", ReminderClosePolicy.EscapeHint(true));
+        Assert.Equal("Dismiss", ReminderClosePolicy.ActionLabel(false));
+        Assert.Equal("Press Esc to dismiss", ReminderClosePolicy.EscapeHint(false));
+    }
+
+    [Fact]
     public void ReminderQueue_DeduplicatesQueuedAndActiveOccurrence()
     {
         var meeting = Event("meeting", Now.AddMinutes(10));
@@ -225,10 +258,10 @@ public sealed class ReminderBehaviorTests
         var local = @"C:\Users\test\AppData\Local";
 
         Assert.True(UpdateInstallPolicy.IsExpectedInstallPath(
-            @"C:\Users\test\AppData\Local\Programs\FullScreenOutlookReminders\FullScreenOutlookReminders.exe",
+            @"C:\Users\test\AppData\Local\Programs\IntoFocus\IntoFocus.exe",
             local));
         Assert.False(UpdateInstallPolicy.IsExpectedInstallPath(
-            @"Q:\repo\artifacts\FullScreenOutlookReminders.exe",
+            @"Q:\repo\artifacts\IntoFocus.exe",
             local));
     }
 

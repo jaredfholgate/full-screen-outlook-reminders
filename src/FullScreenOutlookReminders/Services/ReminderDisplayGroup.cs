@@ -14,6 +14,7 @@ public sealed class ReminderDisplayGroup : IDisposable
     private readonly int snoozeSeconds;
     private readonly TimeSpan? autoDismiss;
     private readonly bool privacyMode;
+    private readonly bool isManualPreview;
     private bool isPaused;
     private string clockFormat;
     private readonly List<ReminderWindow> windows = [];
@@ -31,7 +32,8 @@ public sealed class ReminderDisplayGroup : IDisposable
         IReadOnlyList<CalendarEvent>? group = null,
         bool privacyMode = false,
         bool isPaused = false,
-        string? clockFormat = null)
+        string? clockFormat = null,
+        bool isManualPreview = false)
     {
         this.calendarEvent = calendarEvent;
         this.group = group ?? [calendarEvent];
@@ -40,6 +42,7 @@ public sealed class ReminderDisplayGroup : IDisposable
         this.snoozeSeconds = snoozeSeconds;
         this.autoDismiss = autoDismiss;
         this.privacyMode = privacyMode;
+        this.isManualPreview = isManualPreview;
         this.isPaused = isPaused;
         this.clockFormat = TimeFormatPolicy.Normalize(clockFormat);
         SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
@@ -122,7 +125,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 new Rectangle(display.Left, display.Top, display.Width, display.Height),
                 snoozeSeconds,
                 autoDismiss,
-                clockFormat);
+                clockFormat,
+                isManualPreview);
             window.Dismissed += Dismiss;
             window.Snoozed += Snooze;
             window.JoinRequested += Join;
@@ -140,7 +144,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 privacyMode,
                 privacyRevealed,
                 isPaused,
-                clockFormat);
+                clockFormat,
+                isManualPreview);
         }
     }
 
@@ -187,7 +192,8 @@ public sealed class ReminderDisplayGroup : IDisposable
                 privacyMode,
                 privacyRevealed,
                 isPaused,
-                clockFormat);
+                clockFormat,
+                isManualPreview);
         }
     }
 

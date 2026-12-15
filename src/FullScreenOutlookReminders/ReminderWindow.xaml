@@ -17,7 +17,8 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0"
+        <TextBlock x:Name="EscapeHintText"
+                   Grid.Row="0"
                    HorizontalAlignment="Right"
                    Foreground="{DynamicResource MutedBrush}"
                    Text="Press Esc to dismiss"/>
@@ -122,7 +123,8 @@
                         Click="Snooze_Click"
                         Content="Snooze"
                         FontSize="18"/>
-                <Button Width="150"
+                <Button x:Name="CloseButton"
+                        Width="150"
                         Height="52"
                         Click="Dismiss_Click"
                         Content="Dismiss"

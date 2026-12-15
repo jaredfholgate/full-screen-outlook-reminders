@@ -6,7 +6,7 @@
 
 ![Full-screen reminder with overlapping meetings](assets/review/Reminder-Dark-Overlap.png)
 
-With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link dismisses every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze**, **Pause**, and **Dismiss** remain available, and overlapping meetings can be selected from the reminder.
+With a valid detected meeting link, the primary action is **Join meeting**. Without one, the reminder says that the event has no meeting link and the primary action becomes **Open calendar item** when Outlook supplied a valid event URL. Opening an external link closes every copy of the reminder only after Windows accepts the shell request; a launch failure remains visible and leaves the reminder open. **Snooze** and **Pause** remain available, with **Close** for manual previews and **Dismiss** for scheduled reminders, and overlapping meetings can be selected from the reminder.
 
 The app is independent and unofficial. Although the author works for Microsoft, this app is not a Microsoft product and is not affiliated with, endorsed by, or supported by Microsoft.
 
@@ -21,13 +21,13 @@ Requirements: Windows 10 or 11 and the [Microsoft Edge WebView2 Runtime](https:/
 & .\Install-IntoFocus.ps1
 ```
 
-The script detects the native Windows architecture, downloads one matching `FullScreenOutlookReminders-win-x64.zip` or `FullScreenOutlookReminders-win-arm64.zip` plus its checksum manifest, validates every file, and performs the per-user install. Users do not download the archive or separate support files manually. Pass `-Version v0.3.0` to pin a release or `-NoStart` to install without starting the app. The installer refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
+The script detects the native Windows architecture, downloads one matching `IntoFocus-win-x64.zip` or `IntoFocus-win-arm64.zip` plus its checksum manifest, validates every file, and performs the per-user install. Users do not download the archive or separate support files manually. Pass `-Version vX.Y.Z` to pin a release or `-NoStart` to install without starting the app. The installer refuses to replace a running installed process, retains existing settings/WebView2/reminder data, and rolls back replacement on failure. It does not change your PowerShell execution policy, request elevation, or alter your startup preference.
 
 The executable is currently unsigned. Windows may show a SmartScreen or unknown-publisher warning; continue only after verifying the repository, release, and checksum. On first normal launch, Into Focus starts in the background and can enable **Start with Windows** in Settings. Existing settings, selected calendars, pause state, reminder markers, and WebView2 sign-in remain under `%LOCALAPPDATA%\FullScreenOutlookReminders`.
 
 ## Settings
 
-All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The internal executable, data-folder, startup, and mutex names remain unchanged so existing installations keep their settings and WebView2 sign-in. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
+All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings.json` when **Save settings** is selected. The data-folder, startup, and mutex names remain stable; the installed executable is `IntoFocus.exe`. The **Save settings**, **Demo reminder**, and validation feedback remain outside the scrollable settings content.
 
 | Setting | Default | Behavior |
 |---|---|---|
@@ -51,7 +51,7 @@ All settings are saved under `%LOCALAPPDATA%\FullScreenOutlookReminders\settings
 
 The **Account** section identifies the authenticated Outlook account by display name and email when Outlook provides it. **Sign in or retry** and **Switch account** clear stale account identity, and an unavailable profile is shown explicitly rather than inferred from Windows or a calendar name. The separate **Calendar sync** section contains refresh status, look-ahead, calendar choices, and **Refresh now**.
 
-**Pause all reminders** holds every automatic reminder for 15 minutes, 30 minutes, one hour, or until resumed, and the global pause is persisted. The tray menu always exposes **Pause all reminders** or **Resume all reminders**, even with no loaded calendar items. Manual meeting previews remain available while paused and do not clear the pause. Escape or **Dismiss** closes every screen. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
+**Pause all reminders** holds every automatic reminder for 15 minutes, 30 minutes, one hour, or until resumed, and the global pause is persisted. The tray menu always exposes **Pause all reminders** or **Resume all reminders**, even with no loaded calendar items. Manual meeting previews remain available while paused and do not clear the pause. Escape and the bottom action close every screen: manual previews say **Close** and do not mark the event as shown, while scheduled reminders say **Dismiss** and retain their normal shown-event suppression. Left-clicking the tray icon opens the nearest eligible meeting; the tray menu also lists upcoming meetings, refresh, sign-in, demo, and exit actions. Repeated refreshes and restarts do not repeat scheduled reminders.
 
 ## Authentication and privacy
 
@@ -61,7 +61,7 @@ The application deliberately uses the Outlook-on-the-web authentication mechanis
 1. Outlook's own bearer token is captured from its service requests and retained in memory only.
 1. The token authenticates requests to Outlook REST account, calendar, and `calendarview` endpoints, including expanded recurring occurrences. No app registration, client secret, or separate Microsoft Graph consent is used.
 
-Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, and hashed reminder occurrence identifiers used for deduplication, are stored under `%LOCALAPPDATA%\FullScreenOutlookReminders`. Tokens and event details are not written to disk or logged.
+Only the WebView2 profile is persisted so Outlook sign-in can continue across runs. Settings, hashed reminder occurrence identifiers used for deduplication, and a bounded privacy-safe `diagnostics.log` are stored under `%LOCALAPPDATA%\FullScreenOutlookReminders`. The diagnostic log keeps at most 256 KB across the current and previous file and records only launch/exit reasons, process/session identifiers, exception types, and code method names. It does not record tokens, event details, account identifiers, exception messages, command arguments, or stack-trace file paths.
 
 This is an unofficial application and depends on Outlook on the web's current behavior. It can stop working if Microsoft changes that service. Organization policy and Conditional Access still apply. A successful Outlook-on-the-web session in Edge is required.
 
@@ -70,7 +70,7 @@ This is an unofficial application and depends on Outlook on the web's current be
 Requirements: Windows 10 or 11, Microsoft Edge WebView2 Runtime, and .NET 10 SDK to build from source.
 
 ```powershell
-dotnet run --project src\FullScreenOutlookReminders
+dotnet run --project src\FullScreenOutlookReminders\IntoFocus.csproj
 ```
 
 On first normal launch, the app keeps a tray icon running and enables **Start with Windows** in the current user's `Run` key. Change either in **Settings**. Windows startup launches it with `--background`.
@@ -78,7 +78,7 @@ On first normal launch, the app keeps a tray icon running and enables **Start wi
 To exercise the full-screen UI without a mailbox, WebView2 sign-in, or startup registration:
 
 ```powershell
-dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
+dotnet run --project src\FullScreenOutlookReminders\IntoFocus.csproj -- --demo --demo-seconds=60
 ```
 
 `--demo-auto-dismiss=3` is available for automated smoke checks. `--demo-no-link` previews the exact-calendar-item fallback, while `--demo-no-item-link` previews the state where Outlook supplied no safe event URL. The demo never contacts Outlook and does not change Windows startup settings.
@@ -86,11 +86,11 @@ dotnet run --project src\FullScreenOutlookReminders -- --demo --demo-seconds=60
 ## Build
 
 ```powershell
-dotnet restore FullScreenOutlookReminders.slnx
-dotnet build FullScreenOutlookReminders.slnx -c Release
-dotnet test FullScreenOutlookReminders.slnx -c Release
+dotnet restore IntoFocus.slnx
+dotnet build IntoFocus.slnx -c Release
+dotnet test IntoFocus.slnx -c Release
 foreach ($rid in @('win-x64', 'win-arm64')) {
-  dotnet publish src\FullScreenOutlookReminders `
+  dotnet publish src\FullScreenOutlookReminders\IntoFocus.csproj `
     -c Release -r $rid --self-contained `
     -o "artifacts\$rid"
 }
@@ -102,13 +102,13 @@ The calendar refreshes every five minutes, after wake/unlock, and on demand. Cal
 
 The **Updates** section shows the running version, latest stable version when one exists, check/download/verification/install status, and an **Upgrade** action only for a newer valid stable release. Update assets and URLs are selected from the canonical [jaredfholgate/into-focus](https://github.com/jaredfholgate/into-focus) GitHub release, then SHA-256 checked before replacement; the current per-user installation path is required. Automatic installation requires the separate opt-in. Releases are not code-signed, so a checksum is integrity checking, not publisher authentication or a code-signing guarantee.
 
-The repository was renamed from `jaredfholgate/full-screen-outlook-reminders`. GitHub preserves web redirects, but older installed updaters intentionally pin the previous exact asset URLs and may require one manual upgrade to the renamed build; the trust boundary is not broadened to arbitrary redirect targets.
+The repository was renamed from `jaredfholgate/full-screen-outlook-reminders`. GitHub preserves web redirects. Releases produced from this version use the `IntoFocus` project, executable, archive, and checksum names.
 
 ## Continuous integration and releases
 
 The **Build** workflow runs on pull requests and pushes. It restores dependencies, runs the full test suite and installer self-tests, and only after they pass publishes self-contained `win-x64` and native `win-arm64` executables as one ZIP per architecture.
 
-Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds one ZIP plus checksum manifest for each supported architecture. Each ZIP contains the self-contained executable, README, and third-party notices. Legacy standalone x64 executable/notice/checksum assets remain on releases so already-shipped v0.3.0 updaters can continue to verify and install future versions; they are compatibility assets, not an additional installation method. The workflow does not create tags or releases. ARM64 publishing is cross-compiled on the Windows runner; hardware runtime validation is not performed in CI. Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
+Publishing a GitHub release runs the **Release assets** workflow against that release's tag. It rebuilds and tests the tagged source, embeds the numeric release tag version, and adds one `IntoFocus` ZIP plus checksum manifest for each supported architecture. Each ZIP contains the self-contained `IntoFocus.exe`, README, and third-party notices. Standalone x64 executable/notice/checksum assets remain for the updater's verified raw-asset fallback. The workflow does not create tags or releases. ARM64 publishing is cross-compiled on the Windows runner; hardware runtime validation is not performed in CI. Microsoft Edge WebView2 Runtime remains a Windows prerequisite.
 
 ## Attribution
 

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FullScreenOutlookReminders/IntoFocus.csproj" />
+    <Project Path="src/FullScreenOutlookReminders.Core/IntoFocus.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FullScreenOutlookReminders.Tests/IntoFocus.Tests.csproj" />
+  </Folder>
+</Solution>

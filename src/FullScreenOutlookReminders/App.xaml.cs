@@ -29,6 +29,8 @@ public partial class App : System.Windows.Application
     private DispatcherTimer? autoUpgradeRetry;
     private bool autoUpgradeInProgress;
     private bool exiting;
+    private DiagnosticLog? diagnostics;
+    private DiagnosticExitReason exitReason = DiagnosticExitReason.Unknown;
 
     internal bool IsExiting => exiting;
     internal bool HasActiveReminder => activeReminder is not null;
@@ -38,6 +40,22 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        InitializeDiagnostics(e.Args);
+        try
+        {
+            await StartAsync(e);
+        }
+        catch (Exception ex)
+        {
+            HandleUnexpectedException(
+                DiagnosticExceptionSource.Startup,
+                ex,
+                DiagnosticExitReason.StartupFailed);
+        }
+    }
+
+    private async Task StartAsync(StartupEventArgs e)
+    {
         ApplyTheme(ThemePolicy.System);
 
         if (e.Args.Contains("--settings-preview", StringComparer.OrdinalIgnoreCase))
@@ -48,7 +66,12 @@ public partial class App : System.Windows.Application
 
         if (e.Args.Contains("--apply-update", StringComparer.OrdinalIgnoreCase))
         {
-            Shutdown(await WindowsUpdateInstaller.ApplyAsync(e.Args));
+            var exitCode = await WindowsUpdateInstaller.ApplyAsync(e.Args);
+            RequestShutdown(
+                exitCode == 0
+                    ? DiagnosticExitReason.UpdateApplySucceeded
+                    : DiagnosticExitReason.UpdateApplyFailed,
+                exitCode);
             return;
         }
 
@@ -63,7 +86,7 @@ public partial class App : System.Windows.Application
         if (!ownsMutex)
         {
             showSignal.Set();
-            Shutdown();
+            RequestShutdown(DiagnosticExitReason.SingleInstance);
             return;
         }
 
@@ -205,10 +228,12 @@ public partial class App : System.Windows.Application
                 : coordinator?.GetOverlappingEvents(calendarEvent),
             privacyMode: coordinator?.Settings.PrivacyMode ?? false,
             isPaused: coordinator?.IsPaused ?? false,
-            clockFormat: coordinator?.Settings.ClockFormat);
+            clockFormat: coordinator?.Settings.ClockFormat,
+            isManualPreview: isManualPreview);
         activeReminder = group;
         activeReminderIsManual = isManualPreview;
-        if (!isManualPreview && coordinator is not null)
+        if (ReminderClosePolicy.ShouldMarkShown(isManualPreview) &&
+            coordinator is not null)
             _ = coordinator.MarkReminderShownAsync(calendarEvent);
         group.JoinRequested += OpenJoinLink;
         group.OpenOutlookRequested += OpenOutlookLink;
@@ -305,7 +330,7 @@ public partial class App : System.Windows.Application
             return false;
         }
         if (!await updates.InstallAvailableAsync()) return false;
-        ExitApplication();
+        RequestShutdown(DiagnosticExitReason.UpdateRestart);
         return true;
     }
 
@@ -444,7 +469,8 @@ public partial class App : System.Windows.Application
             privacyMode: args.Contains("--demo-privacy", StringComparer.OrdinalIgnoreCase) ||
                          (coordinator?.Settings.PrivacyMode ?? false),
             isPaused: args.Contains("--demo-paused", StringComparer.OrdinalIgnoreCase) ||
-                      (coordinator?.IsPaused ?? false));
+                      (coordinator?.IsPaused ?? false),
+            isManualPreview: true);
         group.JoinRequested += OpenJoinLink;
         var probeOpenOutlook = args.Contains(
             "--demo-open-outlook-probe",
@@ -468,7 +494,7 @@ public partial class App : System.Windows.Application
                 File.WriteAllText(probeResult, "All reminder windows closed after Outlook action.");
             }
             group.Dispose();
-            Shutdown();
+            RequestShutdown(DiagnosticExitReason.PreviewCompleted);
         };
         if (probeOpenOutlook)
         {
@@ -543,11 +569,11 @@ public partial class App : System.Windows.Application
             new Uri(
                 "https://github.com/jaredfholgate/into-focus/releases/tag/v1.2.3"),
             new Uri(
-                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/FullScreenOutlookReminders.exe"),
+                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/IntoFocus.exe"),
             new Uri(
                 "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/THIRD-PARTY-NOTICES.txt"),
             new Uri(
-                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/FullScreenOutlookReminders-win-x64.sha256")));
+                "https://github.com/jaredfholgate/into-focus/releases/download/v1.2.3/IntoFocus-win-x64.sha256")));
         startup = new WindowsStartupRegistration(Environment.ProcessPath);
         settingsWindow = new MainWindow(coordinator, startup, updates, reminderSounds);
         var previewHeight = ArgumentInt(args, "--settings-height", 0);
@@ -617,8 +643,9 @@ public partial class App : System.Windows.Application
                         File.WriteAllText(
                             probePath,
                             probePassed ? "PASS" : "FAIL");
-                        exiting = true;
-                        Shutdown(probePassed ? 0 : 1);
+                        RequestShutdown(
+                            DiagnosticExitReason.PreviewCompleted,
+                            probePassed ? 0 : 1);
                         return;
                 }
                 settingsWindow.UpdateLayout();
@@ -633,8 +660,7 @@ public partial class App : System.Windows.Application
             {
                 capture.Stop();
                 settingsWindow.CaptureToPng(Path.GetFullPath(screenshotPath));
-                exiting = true;
-                Shutdown();
+                RequestShutdown(DiagnosticExitReason.PreviewCompleted);
             };
             capture.Start();
         }
@@ -658,15 +684,19 @@ public partial class App : System.Windows.Application
 
     private void ExitApplication()
     {
-        exiting = true;
         settingsWindow?.Close();
         activeReminder?.Dispose();
-        Shutdown();
+        RequestShutdown(DiagnosticExitReason.UserRequested);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         exiting = true;
+        diagnostics?.WriteExit(exitReason, e.ApplicationExitCode);
+        Dispatcher.UnhandledException -= OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException -= AppDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException -= UnobservedTaskException;
+        SessionEnding -= ApplicationSessionEnding;
         tray?.Dispose();
         updates?.Dispose();
         reminderSounds?.Dispose();
@@ -677,6 +707,119 @@ public partial class App : System.Windows.Application
         singleInstance?.Dispose();
         SystemEvents.UserPreferenceChanged -= ThemePreferenceChanged;
         base.OnExit(e);
+    }
+
+    private void InitializeDiagnostics(IReadOnlyList<string> args)
+    {
+        var dataPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FullScreenOutlookReminders");
+        diagnostics = new DiagnosticLog(Path.Combine(dataPath, "diagnostics.log"));
+        Dispatcher.UnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += AppDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += UnobservedTaskException;
+        SessionEnding += ApplicationSessionEnding;
+        var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "unknown";
+        var mode = args.Contains("--apply-update", StringComparer.OrdinalIgnoreCase)
+            ? DiagnosticLaunchMode.ApplyUpdate
+            : args.Contains("--settings-preview", StringComparer.OrdinalIgnoreCase)
+                ? DiagnosticLaunchMode.SettingsPreview
+                : args.Contains("--demo", StringComparer.OrdinalIgnoreCase)
+                    ? DiagnosticLaunchMode.Demo
+                    : args.Contains("--background", StringComparer.OrdinalIgnoreCase)
+                        ? DiagnosticLaunchMode.Background
+                        : DiagnosticLaunchMode.Normal;
+        diagnostics.WriteStartup(
+            version,
+            Environment.ProcessId,
+            Process.GetCurrentProcess().SessionId,
+            mode);
+    }
+
+    private void OnDispatcherUnhandledException(
+        object sender,
+        DispatcherUnhandledExceptionEventArgs e)
+    {
+        var logged = diagnostics?.WriteException(
+            DiagnosticExceptionSource.Dispatcher,
+            e.Exception) == true;
+        e.Handled = true;
+        ReportUnexpectedFailure(
+            DiagnosticExceptionSource.Dispatcher,
+            diagnosticWritten: logged);
+    }
+
+    private void AppDomainUnhandledException(
+        object sender,
+        UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception exception)
+        {
+            diagnostics?.WriteException(
+                DiagnosticExceptionSource.AppDomain,
+                exception);
+        }
+        exitReason = DiagnosticExitReason.UnexpectedFailure;
+    }
+
+    private void UnobservedTaskException(
+        object? sender,
+        UnobservedTaskExceptionEventArgs e)
+    {
+        diagnostics?.WriteException(
+            DiagnosticExceptionSource.UnobservedTask,
+            e.Exception);
+        e.SetObserved();
+    }
+
+    private void ApplicationSessionEnding(
+        object sender,
+        SessionEndingCancelEventArgs e)
+    {
+        exitReason = DiagnosticExitReason.SessionEnding;
+        diagnostics?.WriteSessionEnding(e.ReasonSessionEnding.ToString());
+    }
+
+    private void HandleUnexpectedException(
+        DiagnosticExceptionSource source,
+        Exception exception,
+        DiagnosticExitReason reason)
+    {
+        var logged = diagnostics?.WriteException(source, exception) == true;
+        ReportUnexpectedFailure(source, reason, logged);
+    }
+
+    private void ReportUnexpectedFailure(
+        DiagnosticExceptionSource source,
+        DiagnosticExitReason reason = DiagnosticExitReason.UnexpectedFailure,
+        bool diagnosticWritten = false)
+    {
+        if (exiting) return;
+        try
+        {
+            var diagnostic = diagnosticWritten
+                ? "A privacy-safe diagnostic was written to diagnostics.log."
+                : "Diagnostic logging was unavailable.";
+            System.Windows.MessageBox.Show(
+                $"Into Focus encountered an unexpected {source.ToString().ToLowerInvariant()} error and will close. {diagnostic}",
+                "Into Focus",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        finally
+        {
+            RequestShutdown(reason, 1);
+        }
+    }
+
+    private void RequestShutdown(
+        DiagnosticExitReason reason,
+        int exitCode = 0)
+    {
+        if (exiting) return;
+        exiting = true;
+        exitReason = reason;
+        Shutdown(exitCode);
     }
 
     private static bool OpenJoinLink(CalendarEvent calendarEvent)

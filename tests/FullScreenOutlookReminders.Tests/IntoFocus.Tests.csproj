@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FullScreenOutlookReminders.Core\FullScreenOutlookReminders.Core.csproj" />
+    <ProjectReference Include="..\..\src\FullScreenOutlookReminders.Core\IntoFocus.Core.csproj" />
     <None Include="..\..\assets\sounds\*.wav"
           Link="Sounds\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />

@@ -33,7 +33,8 @@ public partial class ReminderWindow : Window
         Rectangle? screenBounds = null,
         int snoozeSeconds = 60,
         TimeSpan? autoDismiss = null,
-        string? clockFormat = null)
+        string? clockFormat = null,
+        bool isManualPreview = false)
     {
         InitializeComponent();
         this.screenBounds = screenBounds;
@@ -47,7 +48,8 @@ public partial class ReminderWindow : Window
             privacyMode: false,
             privacyRevealed: false,
             isPaused: false,
-            this.clockFormat);
+            this.clockFormat,
+            isManualPreview);
         timer.Tick += Timer_Tick;
         Loaded += (_, _) =>
         {
@@ -72,7 +74,8 @@ public partial class ReminderWindow : Window
         bool privacyMode,
         bool privacyRevealed,
         bool isPaused,
-        string? clockFormat = null)
+        string? clockFormat = null,
+        bool isManualPreview = false)
     {
         calendarEvent = selected;
         this.isPaused = isPaused;
@@ -145,6 +148,8 @@ public partial class ReminderWindow : Window
         PauseResumeButton.Content = isPaused
             ? "Resume all reminders"
             : "Pause all reminders";
+        EscapeHintText.Text = ReminderClosePolicy.EscapeHint(isManualPreview);
+        CloseButton.Content = ReminderClosePolicy.ActionLabel(isManualPreview);
         Icon = isPaused
             ? AppIconProvider.PausedWindowIcon
             : AppIconProvider.NormalWindowIcon;

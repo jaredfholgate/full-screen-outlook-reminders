@@ -35,10 +35,10 @@ public sealed record StagedUpdate(
 
 public sealed partial class GitHubUpdateClient
 {
-    public const string ExecutableAsset = "FullScreenOutlookReminders.exe";
+    public const string ExecutableAsset = "IntoFocus.exe";
     public const string NoticeAsset = "THIRD-PARTY-NOTICES.txt";
     public const string ReadmeAsset = "README.md";
-    public const string ChecksumAsset = "FullScreenOutlookReminders-win-x64.sha256";
+    public const string ChecksumAsset = "IntoFocus-win-x64.sha256";
 
     private const long MaxArchiveBytes = 200L * 1024 * 1024;
     private const long MaxPackageBytes = 250L * 1024 * 1024;
@@ -362,7 +362,7 @@ public sealed partial class GitHubUpdateClient
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, source);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("FullScreenOutlookReminders", "1"));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("IntoFocus", "1"));
         using var response = await http.SendAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
@@ -410,7 +410,7 @@ public sealed partial class GitHubUpdateClient
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("FullScreenOutlookReminders", "1"));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("IntoFocus", "1"));
         return request;
     }
 

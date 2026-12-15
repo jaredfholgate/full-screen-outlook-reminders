@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\FullScreenOutlookReminders.Core\FullScreenOutlookReminders.Core.csproj" />
+    <ProjectReference Include="..\FullScreenOutlookReminders.Core\IntoFocus.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
