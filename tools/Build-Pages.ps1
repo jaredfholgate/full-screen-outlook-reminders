@@ -7,6 +7,8 @@ $RepositoryRoot = [System.IO.Path]::GetFullPath(
 $OutputDirectory = Join-Path $RepositoryRoot 'artifacts\pages-source'
 $ReadmePath = Join-Path $RepositoryRoot 'README.md'
 $ConfigPath = Join-Path $RepositoryRoot 'pages\_config.yml'
+$IncludesPath = Join-Path $RepositoryRoot 'pages\_includes'
+$FaviconPath = Join-Path $RepositoryRoot 'assets\AppIcon.ico'
 
 if (Test-Path -LiteralPath $OutputDirectory)
 {
@@ -15,6 +17,10 @@ if (Test-Path -LiteralPath $OutputDirectory)
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Copy-Item -LiteralPath $ConfigPath `
     -Destination (Join-Path $OutputDirectory '_config.yml')
+Copy-Item -LiteralPath $IncludesPath `
+    -Destination (Join-Path $OutputDirectory '_includes') -Recurse
+Copy-Item -LiteralPath $FaviconPath `
+    -Destination (Join-Path $OutputDirectory 'favicon.ico')
 
 $readme = [System.IO.File]::ReadAllText($ReadmePath)
 $frontMatter = @'
@@ -84,4 +90,4 @@ foreach ($imagePath in $imagePaths)
     Copy-Item -LiteralPath $sourcePath -Destination $destinationPath
 }
 
-Write-Output "Generated Pages source with $($copied.Count) referenced image assets."
+Write-Output "Generated Pages source with $($copied.Count) referenced image assets and a favicon."
