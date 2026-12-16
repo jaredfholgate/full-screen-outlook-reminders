@@ -65,7 +65,7 @@ public sealed class TrayController : IDisposable
         pausedIcon = AppIconProvider.PausedTrayIcon;
         menu.Opening += (_, _) =>
         {
-            HideFlyout();
+            DismissFlyoutAfterAction();
             BuildMenu();
         };
         hoverTimer.Tick += (_, _) => PollHover();
@@ -79,7 +79,14 @@ public sealed class TrayController : IDisposable
         };
         icon.MouseClick += (_, args) =>
         {
-            HideFlyout();
+            if (args.Button == MouseButtons.Right)
+            {
+                DismissFlyoutAfterAction();
+            }
+            else
+            {
+                HideFlyout();
+            }
             if (args.Button != MouseButtons.Left) return;
             var action = clickAction();
             if (TrayClickPolicy.ShowsSettings(action))
@@ -265,7 +272,7 @@ public sealed class TrayController : IDisposable
 
     private void SelectFlyoutMeeting(CalendarEvent meeting)
     {
-        HideFlyout();
+        DismissFlyoutAfterAction();
         preview(meeting);
     }
 
@@ -282,6 +289,14 @@ public sealed class TrayController : IDisposable
         flyout?.Close();
         flyout = null;
         iconHoverBounds = Rectangle.Empty;
+    }
+
+    private void DismissFlyoutAfterAction()
+    {
+        if (TrayHoverPolicy.ShouldDismissAfterAction(flyout?.IsPinned == true))
+        {
+            HideFlyout();
+        }
     }
 
     public void Dispose()
