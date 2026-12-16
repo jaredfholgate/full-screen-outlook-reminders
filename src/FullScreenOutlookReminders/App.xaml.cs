@@ -153,6 +153,7 @@ public partial class App : System.Windows.Application
             ExitApplication);
         coordinator.PauseStateChanged += RefreshPauseState;
         coordinator.SettingsChanged += RefreshTimeDisplays;
+        coordinator.TrayEventsChanged += tray.RefreshFlyout;
         RefreshPauseState();
 
         ThreadPool.RegisterWaitForSingleObject(

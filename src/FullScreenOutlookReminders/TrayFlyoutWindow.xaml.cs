@@ -19,6 +19,11 @@ public partial class TrayFlyoutWindow : Window
     private readonly Action<CalendarEvent> meetingSelected;
     private readonly Action<System.Drawing.Point> showContextMenu;
     private readonly Action unpinRequested;
+    private System.Drawing.Point? anchor;
+    private int iconRadius;
+    private TrayFlyoutItem[] lastItems = [];
+    private bool lastHasCalendarData;
+    private bool hasRenderedContents;
 
     public TrayFlyoutWindow(
         Action<CalendarEvent> meetingSelected,
@@ -56,27 +61,9 @@ public partial class TrayFlyoutWindow : Window
         bool privacyMode,
         string? clockFormat)
     {
-        var now = DateTimeOffset.UtcNow;
-        var visibleEvents = hasCalendarData ? events : [];
-        MeetingItems.ItemsSource = visibleEvents
-            .Select(meeting => new TrayFlyoutItem(
-                meeting,
-                MeetingPrivacy.TrayLabel(
-                    meeting,
-                    privacyMode,
-                    clockFormat,
-                    meeting.Start <= now && meeting.End > now)))
-            .ToArray();
-        EmptyText.Visibility = visibleEvents.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        EmptyText.Text = hasCalendarData
-            ? "No upcoming meetings"
-            : "Calendar not loaded yet";
-        MeetingScroller.Visibility = visibleEvents.Count == 0
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-
+        this.anchor = anchor;
+        this.iconRadius = iconRadius;
+        UpdateContents(hasCalendarData, events, privacyMode, clockFormat);
         var screen = Screen.FromPoint(anchor);
         var dpi = MonitorDpi(anchor);
         MaxHeight = Math.Min(
@@ -89,6 +76,98 @@ public partial class TrayFlyoutWindow : Window
         UpdateLayout();
         Position(anchor, iconRadius, screen, dpi);
         Opacity = 1;
+    }
+
+    public void Refresh(
+        bool hasCalendarData,
+        IReadOnlyList<CalendarEvent> events,
+        bool privacyMode,
+        string? clockFormat)
+    {
+        Rectangle? pinnedPosition = null;
+        if (IsPinned &&
+            IsVisible &&
+            GetWindowRect(
+                new WindowInteropHelper(this).Handle,
+                out var currentBounds))
+        {
+            pinnedPosition = new Rectangle(
+                currentBounds.Left,
+                currentBounds.Top,
+                currentBounds.Right - currentBounds.Left,
+                currentBounds.Bottom - currentBounds.Top);
+        }
+        var changed = UpdateContents(
+            hasCalendarData,
+            events,
+            privacyMode,
+            clockFormat);
+        if (!changed || anchor is not { } currentAnchor)
+        {
+            return;
+        }
+        UpdateLayout();
+        if (IsPinned)
+        {
+            if (pinnedPosition is { } position)
+            {
+                _ = SetWindowPos(
+                    new WindowInteropHelper(this).Handle,
+                    IntPtr.Zero,
+                    position.Left,
+                    position.Top,
+                    0,
+                    0,
+                    NoSize | NoActivate | NoZOrder);
+            }
+            return;
+        }
+        var screen = Screen.FromPoint(currentAnchor);
+        Position(
+            currentAnchor,
+            iconRadius,
+            screen,
+            MonitorDpi(currentAnchor));
+    }
+
+    private bool UpdateContents(
+        bool hasCalendarData,
+        IReadOnlyList<CalendarEvent> events,
+        bool privacyMode,
+        string? clockFormat)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var visibleEvents = hasCalendarData ? events : [];
+        var items = visibleEvents
+            .Select(meeting => new TrayFlyoutItem(
+                meeting,
+                MeetingPrivacy.TrayLabel(
+                    meeting,
+                    privacyMode,
+                    clockFormat,
+                    meeting.Start <= now && meeting.End > now)))
+            .ToArray();
+        if (hasRenderedContents &&
+            lastHasCalendarData == hasCalendarData &&
+            lastItems.SequenceEqual(items))
+        {
+            return false;
+        }
+        hasRenderedContents = true;
+        lastHasCalendarData = hasCalendarData;
+        lastItems = items;
+        MeetingItems.ItemsSource = items;
+        EmptyText.Visibility = visibleEvents.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        EmptyText.Text = hasCalendarData
+            ? "No upcoming meetings"
+            : "Calendar not loaded yet";
+        MeetingScroller.Visibility = visibleEvents.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        return true;
     }
 
     private void Position(

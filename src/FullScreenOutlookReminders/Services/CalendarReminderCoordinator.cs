@@ -60,6 +60,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
     public event Action? AccountChanged;
     public event Action? PauseStateChanged;
     public event Action? SettingsChanged;
+    public event Action? TrayEventsChanged;
     public bool IsPaused => PausePolicy.IsPaused(Settings, DateTimeOffset.UtcNow);
     public bool IsSignInWindowVisible => tokens.IsSignInWindowVisible;
     public string? PauseStatus => PausePolicy.Status(
@@ -163,6 +164,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
             lastCalendarSyncWarning = warning;
             ReportStatus(CalendarSyncStatus());
             await EvaluateAsync(effectiveCancellation);
+            NotifyTrayEventsChanged();
         }
         catch (OperationCanceledException)
         {
@@ -230,6 +232,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
             await dispatcher.InvokeAsync(() => SettingsChanged?.Invoke());
         if (lookAheadChanged || calendarsChanged) await RefreshAsync(cancellationToken);
         else await EvaluateAsync(cancellationToken);
+        NotifyTrayEventsChanged();
     }
 
     public IReadOnlyList<CalendarEvent> GetTrayEvents() =>
@@ -375,6 +378,7 @@ public sealed class CalendarReminderCoordinator : IDisposable
         finally
         {
             evaluating = false;
+            NotifyTrayEventsChanged();
         }
     }
 
@@ -411,6 +415,14 @@ public sealed class CalendarReminderCoordinator : IDisposable
         (lastCalendarSyncWarning.Length > 0
             ? $" {lastCalendarSyncWarning}"
             : string.Empty);
+
+    private void NotifyTrayEventsChanged()
+    {
+        if (!disposed)
+        {
+            dispatcher.InvokeAsync(() => TrayEventsChanged?.Invoke());
+        }
+    }
 
     private void ClearAccount() =>
         SetAccount(null, "Waiting for Outlook sign-in...");

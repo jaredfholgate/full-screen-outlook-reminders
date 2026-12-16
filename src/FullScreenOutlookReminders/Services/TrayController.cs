@@ -263,6 +263,20 @@ public sealed class TrayController : IDisposable
     private static int HoverRadius() =>
         Math.Max(16, SystemInformation.SmallIconSize.Width);
 
+    public void RefreshFlyout()
+    {
+        if (flyout is null)
+        {
+            return;
+        }
+        var calendar = events();
+        flyout.Refresh(
+            calendar.HasCalendarData,
+            calendar.Events,
+            privacyMode(),
+            clockFormat());
+    }
+
     private void CancelPendingFlyout()
     {
         hoverTimer.Stop();
