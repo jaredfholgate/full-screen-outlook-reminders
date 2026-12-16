@@ -6,6 +6,7 @@ public static class TrayClickPolicy
     public const string NextOrCurrentMeeting = "NextOrCurrentMeeting";
     public const string Settings = "Settings";
     public const string ContextMenu = "ContextMenu";
+    public const string Flyout = "Flyout";
 
     public static IReadOnlyList<(string Value, string Label)> Choices { get; } =
     [
@@ -13,6 +14,7 @@ public static class TrayClickPolicy
         (NextOrCurrentMeeting, "Show full screen next or current meeting"),
         (Settings, "Show settings dialog"),
         (ContextMenu, "Show context menu"),
+        (Flyout, "Show upcoming meetings flyout"),
     ];
 
     public static string Normalize(string? value) =>
@@ -44,4 +46,7 @@ public static class TrayClickPolicy
 
     public static bool ShowsContextMenu(string? action) =>
         Normalize(action) == ContextMenu;
+
+    public static bool ShowsFlyout(string? action) =>
+        Normalize(action) == Flyout;
 }

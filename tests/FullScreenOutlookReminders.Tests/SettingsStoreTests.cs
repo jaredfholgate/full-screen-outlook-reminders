@@ -25,6 +25,7 @@ public sealed class SettingsStoreTests
             SnoozeSeconds = 120,
             SnoozeTimeInSeconds = true,
             IncludedResponseStatuses = ["Accepted", "Tentative"],
+            ExcludedSubjectKeywords = ["Focus time", "OOF"],
             SelectedCalendarIds = ["calendar-2"],
             Theme = "Light",
             PlayReminderSound = false,
@@ -132,6 +133,9 @@ public sealed class SettingsStoreTests
             Assert.True(actual.ShowOnAllScreens);
             Assert.False(actual.IgnoreEventsWithoutMeetingLink);
             Assert.Equal(
+                ["OOO", "OOF"],
+                actual.ExcludedSubjectKeywords ?? []);
+            Assert.Equal(
                 TrayClickPolicy.NextMeeting,
                 actual.TrayClickAction);
             Assert.Equal(
@@ -141,6 +145,29 @@ public sealed class SettingsStoreTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SaveAndLoad_PreservesExplicitlyEmptySubjectExclusions()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "outlook-reminder-tests",
+            Guid.NewGuid().ToString("N"));
+        var store = new SettingsStore(Path.Combine(directory, "settings.json"));
+        try
+        {
+            await store.SaveAsync(
+                new AppSettings { ExcludedSubjectKeywords = [] });
+
+            Assert.Empty(
+                (await store.LoadAsync()).ExcludedSubjectKeywords ?? ["unexpected"]);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
         }
     }
 

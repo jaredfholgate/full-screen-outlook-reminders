@@ -11,12 +11,13 @@ a meeting.
 | Show reminders | 1 minute | How long before a meeting to show its reminder. Choose 0-60 minutes or 0-3600 seconds. Minute values must represent a whole number of seconds. |
 | Snooze interval | 1 minute | How long to snooze, from 1 second to 60 minutes. Minute values must represent a whole number of seconds. Snooze is unavailable when there is no later reminder time before the meeting starts. |
 | Events shown in the tray flyout and menu | 10 | Number of current and upcoming eligible events to show, from 1 to 50. Hover over the tray icon to open the flyout, pin and drag it by the header if needed, and select a meeting to open its full-screen reminder. |
-| Tray icon click | Show full screen next meeting | Choose to show the next meeting, the next or current meeting, Settings, or the tray context menu. |
+| Tray icon click | Show full screen next meeting | Choose to show the next meeting, the next or current meeting, Settings, the tray context menu, or the upcoming meetings flyout. |
 | Start with Windows in the background | On | Start Into Focus automatically when you sign in to Windows. |
 | Appearance | Follow system | Choose Follow system, Light, or Dark. |
 | Clock format | 24-hour | Choose 24-hour or 12-hour times in reminders, the tray, pause controls, and calendar sync status. |
 | Show each reminder on all connected screens | On | When off, reminders appear only on the primary screen. |
 | Ignore events without a detected meeting link | Off | Exclude events without a supported meeting link. When off, the reminder can open the Outlook calendar item if a valid item link is available. |
+| Exclude subject keywords | OOO, OOF | Comma-separated case-insensitive words or phrases to exclude from reminders and tray event lists. Matches use word boundaries, so `OOF` does not match `Proof` or `Roof`. Clear the field to disable exclusions; an empty saved list stays cleared after restart. |
 | Privacy mode | Off | Hide meeting details until you select **Reveal meeting details** on the reminder. |
 | Meeting responses to show | Accepted / organizer | Choose Accepted / organizer, Tentative, Not responded, Declined, and Other / unknown. Select at least one. Cancelled and all-day events are always excluded. |
 

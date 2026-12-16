@@ -8,7 +8,8 @@ public static class UpcomingMeetingPolicy
         int limit = 10,
         bool ignoreEventsWithoutMeetingLink = false,
         IReadOnlyCollection<string>? includedResponseStatuses = null,
-        bool includeInProgress = false)
+        bool includeInProgress = false,
+        IReadOnlyCollection<string>? excludedSubjectKeywords = null)
     {
         if (limit <= 0) return [];
         return events
@@ -20,7 +21,8 @@ public static class UpcomingMeetingPolicy
                 MeetingEligibility.IsEligible(
                     calendarEvent,
                     includedResponseStatuses,
-                    ignoreEventsWithoutMeetingLink))
+                    ignoreEventsWithoutMeetingLink,
+                    excludedSubjectKeywords))
             .DistinctBy(ReminderPolicy.EventKey, StringComparer.Ordinal)
             .OrderBy(calendarEvent => calendarEvent.Start)
             .ThenBy(calendarEvent => calendarEvent.Subject, StringComparer.Ordinal)

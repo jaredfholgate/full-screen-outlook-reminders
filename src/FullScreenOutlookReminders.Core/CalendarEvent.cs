@@ -14,13 +14,15 @@ public sealed record CalendarEvent(
     string? OutlookWebLink = null,
     bool IsOrganizer = false,
     string? CalendarId = null,
-    string? CalendarName = null);
+    string? CalendarName = null,
+    string? CalendarColor = null);
 
 public sealed record OutlookCalendarInfo(
     string Id,
     string Name,
     bool IsDefault,
-    string? Owner);
+    string? Owner,
+    string? Color = null);
 
 public sealed record CalendarFetchResult(
     IReadOnlyList<CalendarEvent> Events,
@@ -29,3 +31,10 @@ public sealed record CalendarFetchResult(
 public sealed record OutlookAccountInfo(
     string DisplayName,
     string EmailAddress);
+
+public sealed record TrayFlyoutBounds(
+    int Left,
+    int Top,
+    int Width,
+    int Height,
+    uint Dpi);

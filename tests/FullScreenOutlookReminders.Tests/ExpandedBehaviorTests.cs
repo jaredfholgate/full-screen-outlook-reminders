@@ -50,6 +50,23 @@ public sealed class ExpandedBehaviorTests
     }
 
     [Fact]
+    public void SubjectFilter_DefaultsToOutOfOfficeKeywords()
+    {
+        var settings = AppSettings.Normalize(null);
+
+        Assert.False(MeetingEligibility.IsEligible(
+            Event("ooo", "Accepted") with { Subject = "OOO - personal time" },
+            settings.IncludedResponseStatuses,
+            false,
+            settings.ExcludedSubjectKeywords));
+        Assert.False(MeetingEligibility.IsEligible(
+            Event("oof", "Accepted") with { Subject = "Re: OOF" },
+            settings.IncludedResponseStatuses,
+            false,
+            settings.ExcludedSubjectKeywords));
+    }
+
+    [Fact]
     public void LegacyShowAll_MigratesToAllResponseCategories()
     {
         var migrated = AppSettings.Normalize(
@@ -97,6 +114,41 @@ public sealed class ExpandedBehaviorTests
         Assert.NotEqual(
             ReminderPolicy.EventKey(primary),
             ReminderPolicy.EventKey(personal));
+    }
+
+    [Fact]
+    public void OccurrenceIdentity_PreservesPrimaryCalendarIdentity()
+    {
+        var primary = Event("same", "Accepted");
+
+        Assert.StartsWith(
+            "primary:|",
+            ReminderPolicy.EventKey(primary),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OverlapGroup_AppliesSubjectExclusions()
+    {
+        var selected = Event("selected", "Accepted");
+        var excluded = Event(
+            "excluded",
+            "Accepted",
+            Now.AddMinutes(5),
+            Now.AddMinutes(35)) with
+        {
+            Subject = "OOO: unavailable",
+        };
+
+        var group = ReminderOverlapPolicy.GetGroup(
+            [selected, excluded],
+            selected,
+            Now,
+            false,
+            ["Accepted"],
+            ["OOO"]);
+
+        Assert.Equal([selected], group);
     }
 
     [Fact]

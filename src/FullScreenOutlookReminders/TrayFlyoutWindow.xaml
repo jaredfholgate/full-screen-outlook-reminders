@@ -12,9 +12,47 @@
         ShowActivated="False"
         ShowInTaskbar="False"
         SizeToContent="Height"
-        Topmost="True"
         MouseRightButtonUp="Window_MouseRightButtonUp"
+        Topmost="True"
         WindowStyle="None">
+    <Window.Resources>
+        <Style x:Key="FlyoutActionButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="3,0,0,0"/>
+            <Setter Property="Padding" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ActionBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ActionBorder"
+                                        Property="Background"
+                                        Value="{DynamicResource InputBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ActionBorder"
+                                        Property="Background"
+                                        Value="{DynamicResource PrimaryPressedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Border Padding="14"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
@@ -53,49 +91,130 @@
                            TextWrapping="Wrap"
                            Visibility="Collapsed"/>
                 <ScrollViewer x:Name="MeetingScroller"
-                              MaxHeight="470"
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto">
                     <ItemsControl x:Name="MeetingItems">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Padding="10,8"
-                                        HorizontalContentAlignment="Stretch"
-                                        automation:AutomationProperties.Name="{Binding Label}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="Meeting_Click"
-                                        Tag="{Binding Event}">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border x:Name="ItemBorder"
-                                                    Padding="{TemplateBinding Padding}"
-                                                    Background="{TemplateBinding Background}"
-                                                    CornerRadius="6">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="ItemBorder"
-                                                            Property="Background"
-                                                            Value="{DynamicResource InputBrush}"/>
-                                                </Trigger>
-                                                <Trigger Property="IsPressed" Value="True">
-                                                    <Setter TargetName="ItemBorder"
-                                                            Property="Background"
-                                                            Value="{DynamicResource PrimaryPressedBrush}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                    <TextBlock Foreground="{DynamicResource ForegroundBrush}"
-                                               Text="{Binding Label}"
-                                               TextWrapping="Wrap"/>
-                                </Button>
+                                <Grid Margin="0,2"
+                                      automation:AutomationProperties.Name="{Binding AccessibleLabel}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.ColumnSpan="3"
+                                            Background="{Binding CalendarBrush}"
+                                            CornerRadius="6"
+                                            Opacity="0.18"/>
+                                    <Button Padding="10,8"
+                                            HorizontalContentAlignment="Stretch"
+                                            automation:AutomationProperties.HelpText="{Binding StatusDescription}"
+                                            automation:AutomationProperties.Name="{Binding AccessibleLabel}"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Click="Meeting_Click"
+                                            Tag="{Binding Event}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="ItemBorder"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        Background="{TemplateBinding Background}"
+                                                        CornerRadius="6">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ItemBorder"
+                                                                Property="Background"
+                                                                Value="{DynamicResource InputBrush}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter TargetName="ItemBorder"
+                                                                Property="Background"
+                                                                Value="{DynamicResource PrimaryPressedBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Width="14"
+                                                  Height="14"
+                                                  Margin="0,0,6,0"
+                                                  Visibility="{Binding InProgressVisibility}">
+                                                <Ellipse Stroke="{DynamicResource PrimaryBrush}"
+                                                         StrokeThickness="1.5"/>
+                                                <Path Data="M 7 3.5 L 7 7 L 9.2 8.2"
+                                                      Stroke="{DynamicResource PrimaryBrush}"
+                                                      StrokeThickness="1.5"/>
+                                            </Grid>
+                                            <TextBlock Grid.Column="1"
+                                                       Margin="0,0,6,0"
+                                                       FontSize="14"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{Binding StatusBrush}"
+                                                       Text="{Binding StatusGlyph}"
+                                                       ToolTip="{Binding StatusDescription}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Foreground="{DynamicResource ForegroundBrush}"
+                                                       Text="{Binding Label}"
+                                                       TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="1"
+                                            Style="{StaticResource FlyoutActionButtonStyle}"
+                                            automation:AutomationProperties.Name="{Binding ReminderActionLabel}"
+                                            Click="ReminderAction_Click"
+                                            Tag="{Binding Event}"
+                                            ToolTip="{Binding ReminderActionLabel}">
+                                        <Path Width="16"
+                                              Height="16"
+                                              Data="M 2 3 H 14 V 13 H 2 Z M 6 16 H 10 M 8 13 V 16"
+                                              Fill="Transparent"
+                                              Stroke="{DynamicResource ForegroundBrush}"
+                                              StrokeThickness="1.5"/>
+                                    </Button>
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource FlyoutActionButtonStyle}"
+                                            automation:AutomationProperties.Name="Open meeting in Outlook"
+                                            Click="OutlookAction_Click"
+                                            Tag="{Binding Event}"
+                                            ToolTip="Open in Outlook"
+                                            Visibility="{Binding OutlookVisibility}">
+                                        <Path Width="16"
+                                              Height="16"
+                                              Data="M 4 12 L 12 4 M 7 4 H 12 V 9"
+                                              Fill="Transparent"
+                                              Stroke="{DynamicResource ForegroundBrush}"
+                                              StrokeThickness="1.5"/>
+                                    </Button>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+                <Thumb x:Name="ResizeGrip"
+                       Width="18"
+                       Height="18"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Bottom"
+                       Cursor="SizeNWSE"
+                       DragDelta="ResizeGrip_DragDelta"
+                       Visibility="Collapsed">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Path Margin="3"
+                                  Data="M 0 12 L 12 0 M 5 12 L 12 5 M 10 12 L 12 10"
+                                  Stroke="{DynamicResource MutedBrush}"
+                                  StrokeThickness="1.25"/>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
             </Grid>
         </Grid>
     </Border>

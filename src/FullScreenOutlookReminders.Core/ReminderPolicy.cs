@@ -10,7 +10,8 @@ public static class ReminderPolicy
         TimeSpan leadTime,
         IReadOnlySet<string> remindedHashes,
         bool ignoreEventsWithoutMeetingLink = false,
-        IReadOnlyCollection<string>? includedResponseStatuses = null)
+        IReadOnlyCollection<string>? includedResponseStatuses = null,
+        IReadOnlyCollection<string>? excludedSubjectKeywords = null)
     {
         var remindAtOrAfter = now - LateDisplayGrace;
         var reminderHorizon = now + leadTime;
@@ -20,7 +21,8 @@ public static class ReminderPolicy
                 MeetingEligibility.IsEligible(
                     evt,
                     includedResponseStatuses,
-                    ignoreEventsWithoutMeetingLink) &&
+                    ignoreEventsWithoutMeetingLink,
+                    excludedSubjectKeywords) &&
                 evt.End > evt.Start &&
                 evt.Start >= remindAtOrAfter &&
                 evt.Start <= reminderHorizon &&

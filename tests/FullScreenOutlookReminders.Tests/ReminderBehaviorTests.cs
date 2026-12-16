@@ -174,6 +174,68 @@ public sealed class ReminderBehaviorTests
             ignoreEventsWithoutMeetingLink: true));
     }
 
+    [Theory]
+    [InlineData("OOO - planning", true)]
+    [InlineData("Follow up (oof)", true)]
+    [InlineData("Focus time: project", true)]
+    [InlineData("Proof review", false)]
+    [InlineData("Roof inspection", false)]
+    [InlineData("Focused time", false)]
+    public void SubjectExclusions_MatchLiteralWordsAndPhrasesAtBoundaries(
+        string subject,
+        bool excluded)
+    {
+        Assert.Equal(
+            excluded,
+            SubjectExclusionPolicy.IsExcluded(
+                subject,
+                ["OOO", "OOF", "Focus time"]));
+    }
+
+    [Fact]
+    public void SubjectExclusions_ParseCommaSeparatedReplacementList()
+    {
+        Assert.Equal(
+            ["OOO", "Focus time", "leave"],
+            SubjectExclusionPolicy.Parse(
+                " OOO, Focus time, , leave, Leave "));
+        Assert.Empty(SubjectExclusionPolicy.Parse(string.Empty));
+    }
+
+    [Fact]
+    public void SubjectExclusions_FilterReminderAndTrayLists()
+    {
+        var excluded = Event("excluded", Now.AddSeconds(30)) with
+        {
+            Subject = "OOF - unavailable",
+        };
+        var included = Event("included", Now.AddSeconds(40)) with
+        {
+            Subject = "Proof read",
+        };
+
+        Assert.Same(
+            included,
+            Assert.Single(ReminderPolicy.GetDue(
+                [excluded, included],
+                Now,
+                TimeSpan.FromMinutes(1),
+                new HashSet<string>(),
+                excludedSubjectKeywords: ["OOF"])));
+        Assert.Same(
+            included,
+            Assert.Single(UpcomingMeetingPolicy.GetUpcoming(
+                [excluded, included],
+                Now,
+                excludedSubjectKeywords: ["OOF"])));
+        Assert.Equal(
+            [excluded, included],
+            UpcomingMeetingPolicy.GetUpcoming(
+                [excluded, included],
+                Now,
+                excludedSubjectKeywords: []));
+    }
+
     [Fact]
     public void ReminderQueue_AllowsDismissedEventToBeManuallyPreviewedAgain()
     {

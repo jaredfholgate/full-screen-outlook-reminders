@@ -26,6 +26,7 @@ public sealed record AppSettings
     public string Theme { get; init; } = "System";
     public string ClockFormat { get; init; } = TimeFormatPolicy.TwentyFourHour;
     public string[]? IncludedResponseStatuses { get; init; }
+    public string[]? ExcludedSubjectKeywords { get; init; }
     public string[]? SelectedCalendarIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ShowAllMeetings { get; init; }
@@ -75,6 +76,8 @@ public sealed record AppSettings
             IncludedResponseStatuses = ResponseStatusPolicy.Normalize(
                 settings?.IncludedResponseStatuses,
                 settings?.ShowAllMeetings == true),
+            ExcludedSubjectKeywords = SubjectExclusionPolicy.Normalize(
+                settings?.ExcludedSubjectKeywords),
             ShowAllMeetings = null,
             SelectedCalendarIds = settings?.SelectedCalendarIds?
                 .Where(value => !string.IsNullOrWhiteSpace(value))

@@ -158,6 +158,7 @@
                                 <ComboBoxItem Content="Show full screen next or current meeting"/>
                                 <ComboBoxItem Content="Show settings dialog"/>
                                 <ComboBoxItem Content="Show context menu"/>
+                                <ComboBoxItem Content="Show upcoming meetings flyout"/>
                             </ComboBox>
                         </Grid>
 
@@ -204,6 +205,19 @@
                         <CheckBox x:Name="IgnoreWithoutLinkCheckBox"
                                   Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Ignore events without a detected meeting link"/>
+                        <TextBlock Margin="0,14,0,0"
+                                   FontWeight="SemiBold"
+                                   Text="Exclude subject keywords"/>
+                        <TextBox x:Name="ExcludedSubjectKeywordsTextBox"
+                                 Margin="0,6,0,0"
+                                 Padding="8,0"
+                                 HorizontalContentAlignment="Left"
+                                 AutomationProperties.Name="Excluded subject keywords, comma-separated"
+                                 Style="{StaticResource FieldTextBoxStyle}"/>
+                        <TextBlock Margin="0,4,0,0"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   Text="Comma-separated words or phrases matched at word boundaries. Clear the field to disable exclusions."
+                                   TextWrapping="Wrap"/>
                         <CheckBox x:Name="PrivacyModeCheckBox"
                                   Style="{StaticResource SettingCheckBoxStyle}"
                                   Content="Privacy mode: hide meeting details until revealed"/>

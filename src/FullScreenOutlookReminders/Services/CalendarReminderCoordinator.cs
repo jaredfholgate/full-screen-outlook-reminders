@@ -242,7 +242,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
             Settings.UpcomingMeetingCount,
             ignoreEventsWithoutMeetingLink: Settings.IgnoreEventsWithoutMeetingLink,
             includedResponseStatuses: Settings.IncludedResponseStatuses,
-            includeInProgress: true);
+            includeInProgress: true,
+            excludedSubjectKeywords: Settings.ExcludedSubjectKeywords);
 
     public IReadOnlyList<CalendarEvent> GetOverlappingEvents(
         CalendarEvent selected) =>
@@ -251,7 +252,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
             selected,
             DateTimeOffset.UtcNow,
             Settings.IgnoreEventsWithoutMeetingLink,
-            Settings.IncludedResponseStatuses);
+            Settings.IncludedResponseStatuses,
+            Settings.ExcludedSubjectKeywords);
 
     public bool HasImminentReminder(TimeSpan buffer, DateTimeOffset now)
     {
@@ -261,7 +263,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
             MeetingEligibility.IsEligible(
                 calendarEvent,
                 Settings.IncludedResponseStatuses,
-                Settings.IgnoreEventsWithoutMeetingLink));
+                Settings.IgnoreEventsWithoutMeetingLink,
+                Settings.ExcludedSubjectKeywords));
         if (eligible.Any(calendarEvent =>
                 !marked.Contains(ReminderPolicy.EventKey(calendarEvent)) &&
                 UpdateSafetyPolicy.IsReminderImminent(
@@ -345,7 +348,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
                 TimeSpan.FromSeconds(AppSettings.EffectiveLeadSeconds(Settings)),
                 markerStore.Current(now),
                 Settings.IgnoreEventsWithoutMeetingLink,
-                Settings.IncludedResponseStatuses);
+                Settings.IncludedResponseStatuses,
+                Settings.ExcludedSubjectKeywords);
             foreach (var calendarEvent in due)
             {
                 await dispatcher.InvokeAsync(() => ReminderReady?.Invoke(calendarEvent));
@@ -358,7 +362,8 @@ public sealed class CalendarReminderCoordinator : IDisposable
                     !MeetingEligibility.IsEligible(
                         current,
                         Settings.IncludedResponseStatuses,
-                        Settings.IgnoreEventsWithoutMeetingLink))
+                        Settings.IgnoreEventsWithoutMeetingLink,
+                        Settings.ExcludedSubjectKeywords))
                 {
                     snoozed.Remove(key);
                     continue;
