@@ -47,13 +47,15 @@ public sealed class OutlookCalendarClient
         {
             throw new InvalidDataException("Outlook returned an unsupported API origin.");
         }
+        var defaultCalendar = calendars.FirstOrDefault(calendar => calendar.IsDefault);
         var events = new List<CalendarEvent>();
         events.AddRange(await GetCalendarEventsAsync(
             $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendarview?{range}",
-            null,
-            null,
+            calendarId: null,
+            calendarName: null,
+            calendarColor: defaultCalendar?.Color,
             cancellationToken));
-        var defaultId = calendars.FirstOrDefault(calendar => calendar.IsDefault)?.Id;
+        var defaultId = defaultCalendar?.Id;
         var failures = new List<string>();
         foreach (var calendarId in selectedCalendarIds
                      .Where(id => !string.Equals(id, defaultId, StringComparison.Ordinal))
@@ -67,6 +69,7 @@ public sealed class OutlookCalendarClient
                     $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendars/{Uri.EscapeDataString(calendarId)}/calendarview?{range}",
                     calendarId,
                     calendar?.Name ?? "Selected calendar",
+                    calendar?.Color,
                     cancellationToken));
             }
             catch (OperationCanceledException)
@@ -90,7 +93,7 @@ public sealed class OutlookCalendarClient
             throw new InvalidDataException("Outlook returned an unsupported API origin.");
         }
         string? next =
-            $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendars?$top=100&$select=Id,Name,IsDefaultCalendar,Owner";
+            $"{apiHost.GetLeftPart(UriPartial.Authority)}/api/v2.0/me/calendars?$top=100&$select=Id,Name,IsDefaultCalendar,Owner,Color";
         var calendars = new List<OutlookCalendarInfo>();
         while (next is not null)
         {
@@ -134,6 +137,7 @@ public sealed class OutlookCalendarClient
         string startUrl,
         string? calendarId,
         string? calendarName,
+        string? calendarColor,
         CancellationToken cancellationToken)
     {
         string? next = startUrl;
@@ -150,6 +154,7 @@ public sealed class OutlookCalendarClient
                     {
                         CalendarId = calendarId,
                         CalendarName = calendarName,
+                        CalendarColor = calendarColor,
                     });
                 }
             }
@@ -282,7 +287,8 @@ public sealed class OutlookCalendarClient
                 id,
                 String("Name") ?? "Calendar",
                 item["IsDefaultCalendar"]?.GetValue<bool>() ?? false,
-                String("Owner", "Address"));
+                String("Owner", "Address"),
+                String("Color"));
     }
 
     private static DateTimeOffset? ParseUtc(string? value)

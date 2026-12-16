@@ -16,6 +16,7 @@ public sealed class TrayController : IDisposable
     private readonly Action signIn;
     private readonly Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> events;
     private readonly Action<CalendarEvent> preview;
+    private readonly Action<CalendarEvent> openOutlook;
     private readonly Func<string?> pauseStatus;
     private readonly Action<TimeSpan?> pause;
     private readonly Action resume;
@@ -23,6 +24,8 @@ public sealed class TrayController : IDisposable
     private readonly Func<bool> privacyMode;
     private readonly Func<string> clickAction;
     private readonly Action exit;
+    private readonly Func<TrayFlyoutBounds?> pinnedBounds;
+    private readonly Action<TrayFlyoutBounds> savePinnedBounds;
     private TrayFlyoutWindow? flyout;
     private readonly TrayHoverPolicy hoverPolicy = new(
         TimeSpan.FromMilliseconds(700),
@@ -39,12 +42,15 @@ public sealed class TrayController : IDisposable
         Action signIn,
         Func<(bool HasCalendarData, IReadOnlyList<CalendarEvent> Events)> events,
         Action<CalendarEvent> preview,
+        Action<CalendarEvent> openOutlook,
         Func<string?> pauseStatus,
         Action<TimeSpan?> pause,
         Action resume,
         Func<string> clockFormat,
         Func<bool> privacyMode,
         Func<string> clickAction,
+        Func<TrayFlyoutBounds?> pinnedBounds,
+        Action<TrayFlyoutBounds> savePinnedBounds,
         Action exit)
     {
         this.showSettings = showSettings;
@@ -52,12 +58,15 @@ public sealed class TrayController : IDisposable
         this.signIn = signIn;
         this.events = events;
         this.preview = preview;
+        this.openOutlook = openOutlook;
         this.pauseStatus = pauseStatus;
         this.pause = pause;
         this.resume = resume;
         this.clockFormat = clockFormat;
         this.privacyMode = privacyMode;
         this.clickAction = clickAction;
+        this.pinnedBounds = pinnedBounds;
+        this.savePinnedBounds = savePinnedBounds;
         this.exit = exit;
         applicationIcon = Environment.ProcessPath is { } processPath
             ? Icon.ExtractAssociatedIcon(processPath)
@@ -79,16 +88,23 @@ public sealed class TrayController : IDisposable
         };
         icon.MouseClick += (_, args) =>
         {
+            var action = args.Button == MouseButtons.Left
+                ? clickAction()
+                : null;
             if (args.Button == MouseButtons.Right)
             {
                 DismissFlyoutAfterAction();
             }
-            else
+            else if (!TrayClickPolicy.ShowsFlyout(action))
             {
                 HideFlyout();
             }
             if (args.Button != MouseButtons.Left) return;
-            var action = clickAction();
+            if (TrayClickPolicy.ShowsFlyout(action))
+            {
+                OpenFlyoutImmediately(Cursor.Position);
+                return;
+            }
             if (TrayClickPolicy.ShowsSettings(action))
             {
                 showSettings();
@@ -173,6 +189,11 @@ public sealed class TrayController : IDisposable
             menu.Items.Add(new ToolStripSeparator());
         }
         menu.Items.Add("Open settings", null, (_, _) => showSettings());
+        menu.Items.Add("Show upcoming meetings", null, (_, _) =>
+        {
+            menu.Close();
+            OpenFlyoutImmediately(Cursor.Position);
+        });
         menu.Items.Add("Refresh calendar", null, (_, _) => refresh());
         menu.Items.Add("Sign in or retry", null, (_, _) => signIn());
         menu.Items.Add(new ToolStripSeparator());
@@ -233,19 +254,7 @@ public sealed class TrayController : IDisposable
                 return;
             }
 
-            var calendar = events();
-            var window = new TrayFlyoutWindow(
-                SelectFlyoutMeeting,
-                ShowFlyoutContextMenu,
-                HideFlyout);
-            flyout = window;
-            window.ShowAt(
-                cursor,
-                HoverRadius(),
-                calendar.HasCalendarData,
-                calendar.Events,
-                privacyMode(),
-                clockFormat());
+            OpenFlyoutImmediately(cursor);
             return;
         }
 
@@ -263,6 +272,48 @@ public sealed class TrayController : IDisposable
     private static int HoverRadius() =>
         Math.Max(16, SystemInformation.SmallIconSize.Width);
 
+    public void RefreshFlyout()
+    {
+        if (flyout is null)
+        {
+            return;
+        }
+        var calendar = events();
+        flyout.Refresh(
+            calendar.HasCalendarData,
+            calendar.Events,
+            privacyMode(),
+            clockFormat());
+    }
+
+    private void OpenFlyoutImmediately(System.Drawing.Point position)
+    {
+        if (flyout is not null)
+        {
+            RefreshFlyout();
+            flyout.Activate();
+            return;
+        }
+        var calendar = events();
+        var window = new TrayFlyoutWindow(
+            SelectFlyoutMeeting,
+            OpenFlyoutOutlook,
+            ShowFlyoutContextMenu,
+            HideFlyout,
+            pinnedBounds,
+            savePinnedBounds);
+        flyout = window;
+        window.ShowAt(
+            position,
+            HoverRadius(),
+            calendar.HasCalendarData,
+            calendar.Events,
+            privacyMode(),
+            clockFormat());
+        hoverPolicy.Reset();
+        hoverTimer.Start();
+    }
+
     private void CancelPendingFlyout()
     {
         hoverTimer.Stop();
@@ -276,9 +327,15 @@ public sealed class TrayController : IDisposable
         preview(meeting);
     }
 
+    private void OpenFlyoutOutlook(CalendarEvent meeting)
+    {
+        DismissFlyoutAfterAction();
+        openOutlook(meeting);
+    }
+
     private void ShowFlyoutContextMenu(System.Drawing.Point position)
     {
-        HideFlyout();
+        DismissFlyoutAfterAction();
         menu.Show(position);
     }
 

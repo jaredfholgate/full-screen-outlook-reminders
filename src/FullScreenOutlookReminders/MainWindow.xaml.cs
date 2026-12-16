@@ -81,6 +81,9 @@ public partial class MainWindow : Window
         AllScreensCheckBox.IsChecked = coordinator.Settings.ShowOnAllScreens;
         IgnoreWithoutLinkCheckBox.IsChecked =
             coordinator.Settings.IgnoreEventsWithoutMeetingLink;
+        ExcludedSubjectKeywordsTextBox.Text = string.Join(
+            ", ",
+            coordinator.Settings.ExcludedSubjectKeywords ?? []);
         AutomaticUpdateCheckBox.IsChecked = coordinator.Settings.AutomaticUpdateChecks;
         AutomaticUpgradeCheckBox.IsChecked = coordinator.Settings.AutomaticUpgrades;
         PrivacyModeCheckBox.IsChecked = coordinator.Settings.PrivacyMode;
@@ -248,6 +251,8 @@ public partial class MainWindow : Window
                     TrayClickPolicy.Choices[
                         Math.Max(0, TrayClickActionComboBox.SelectedIndex)].Value,
                 IncludedResponseStatuses = includedResponseStatuses,
+                ExcludedSubjectKeywords = SubjectExclusionPolicy.Parse(
+                    ExcludedSubjectKeywordsTextBox.Text),
                 SelectedCalendarIds = SelectedCalendarIds(),
                 Theme = ThemeComboBox.SelectedIndex switch
                 {

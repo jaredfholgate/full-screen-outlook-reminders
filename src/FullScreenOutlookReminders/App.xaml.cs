@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using FullScreenOutlookReminders.Core;
@@ -137,6 +138,21 @@ public partial class App : System.Windows.Application
             coordinator.ReportStartupError(ex.Message);
         }
         settingsWindow = new MainWindow(coordinator, startup, updates, reminderSounds);
+        var flyoutStateStore = new TrayFlyoutStateStore(
+            Path.Combine(dataPath, "tray-flyout.json"));
+        TrayFlyoutBounds? flyoutBounds = null;
+        try
+        {
+            flyoutBounds = await flyoutStateStore.LoadAsync();
+        }
+        catch (Exception ex) when (
+            ex is IOException or
+            UnauthorizedAccessException or
+            JsonException)
+        {
+            coordinator.ReportStatus(
+                $"Saved tray flyout position could not be loaded: {ex.Message}");
+        }
         SystemEvents.UserPreferenceChanged += ThemePreferenceChanged;
         tray = new TrayController(
             ShowSettings,
@@ -144,15 +160,26 @@ public partial class App : System.Windows.Application
             () => _ = coordinator.SignInAsync(),
             () => (coordinator.HasCalendarData, coordinator.GetTrayEvents()),
             calendarEvent => PreviewReminder(calendarEvent),
+            calendarEvent => OpenOutlookLink(calendarEvent),
             () => coordinator.PauseStatus,
             duration => _ = PauseRemindersAsync(duration),
             () => _ = ResumeRemindersAsync(),
             () => coordinator.Settings.ClockFormat,
             () => coordinator.Settings.PrivacyMode,
             () => coordinator.Settings.TrayClickAction,
+            () => flyoutBounds,
+            bounds =>
+            {
+                flyoutBounds = bounds;
+                _ = SaveFlyoutBoundsAsync(
+                    flyoutStateStore,
+                    bounds,
+                    coordinator);
+            },
             ExitApplication);
         coordinator.PauseStateChanged += RefreshPauseState;
         coordinator.SettingsChanged += RefreshTimeDisplays;
+        coordinator.TrayEventsChanged += tray.RefreshFlyout;
         RefreshPauseState();
 
         ThreadPool.RegisterWaitForSingleObject(
@@ -166,6 +193,25 @@ public partial class App : System.Windows.Application
             ShowSettings();
         if (coordinator.Settings.AutomaticUpdateChecks)
             _ = CheckForUpdatesAsync();
+    }
+
+    private static async Task SaveFlyoutBoundsAsync(
+        TrayFlyoutStateStore store,
+        TrayFlyoutBounds bounds,
+        CalendarReminderCoordinator coordinator)
+    {
+        try
+        {
+            await store.SaveAsync(bounds);
+        }
+        catch (Exception ex) when (
+            ex is IOException or
+            UnauthorizedAccessException or
+            JsonException)
+        {
+            coordinator.ReportStatus(
+                $"Tray flyout position could not be saved: {ex.Message}");
+        }
     }
 
     private void ShowSettings()

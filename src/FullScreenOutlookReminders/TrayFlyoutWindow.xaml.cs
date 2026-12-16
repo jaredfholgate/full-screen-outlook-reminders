@@ -2,6 +2,8 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
 using FullScreenOutlookReminders.Core;
 using Button = System.Windows.Controls.Button;
 using Screen = System.Windows.Forms.Screen;
@@ -17,18 +19,49 @@ public partial class TrayFlyoutWindow : Window
     private const int DefaultDpi = 96;
     private const int FlyoutGap = 8;
     private readonly Action<CalendarEvent> meetingSelected;
+    private readonly Action<CalendarEvent> outlookSelected;
     private readonly Action<System.Drawing.Point> showContextMenu;
     private readonly Action unpinRequested;
+    private readonly Func<TrayFlyoutBounds?> pinnedBounds;
+    private readonly Action<TrayFlyoutBounds> savePinnedBounds;
+    private readonly DispatcherTimer saveTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(500),
+    };
+    private System.Drawing.Point? anchor;
+    private int iconRadius;
+    private TrayFlyoutItem[] lastItems = [];
+    private bool lastHasCalendarData;
+    private bool hasRenderedContents;
+    private bool applyingPinnedBounds;
 
     public TrayFlyoutWindow(
         Action<CalendarEvent> meetingSelected,
+        Action<CalendarEvent> outlookSelected,
         Action<System.Drawing.Point> showContextMenu,
-        Action unpinRequested)
+        Action unpinRequested,
+        Func<TrayFlyoutBounds?> pinnedBounds,
+        Action<TrayFlyoutBounds> savePinnedBounds)
     {
         this.meetingSelected = meetingSelected;
+        this.outlookSelected = outlookSelected;
         this.showContextMenu = showContextMenu;
         this.unpinRequested = unpinRequested;
+        this.pinnedBounds = pinnedBounds;
+        this.savePinnedBounds = savePinnedBounds;
         InitializeComponent();
+        saveTimer.Tick += (_, _) =>
+        {
+            saveTimer.Stop();
+            PersistPinnedBounds();
+        };
+        LocationChanged += (_, _) => SchedulePinnedBoundsSave();
+        SizeChanged += (_, _) => SchedulePinnedBoundsSave();
+        Closing += (_, _) =>
+        {
+            saveTimer.Stop();
+            PersistPinnedBounds();
+        };
     }
 
     public bool IsPinned { get; private set; }
@@ -56,17 +89,89 @@ public partial class TrayFlyoutWindow : Window
         bool privacyMode,
         string? clockFormat)
     {
+        this.anchor = anchor;
+        this.iconRadius = iconRadius;
+        UpdateContents(hasCalendarData, events, privacyMode, clockFormat);
+        var screen = Screen.FromPoint(anchor);
+        var dpi = MonitorDpi(anchor);
+        SetAutomaticSizeLimits(screen, dpi);
+        Opacity = 0;
+        Show();
+        UpdateLayout();
+        Position(anchor, iconRadius, screen, dpi);
+        Opacity = 1;
+    }
+
+    public void Refresh(
+        bool hasCalendarData,
+        IReadOnlyList<CalendarEvent> events,
+        bool privacyMode,
+        string? clockFormat)
+    {
+        Rectangle? pinnedPosition = null;
+        if (IsPinned &&
+            IsVisible &&
+            GetWindowRect(
+                new WindowInteropHelper(this).Handle,
+                out var currentBounds))
+        {
+            pinnedPosition = new Rectangle(
+                currentBounds.Left,
+                currentBounds.Top,
+                currentBounds.Right - currentBounds.Left,
+                currentBounds.Bottom - currentBounds.Top);
+        }
+        var changed = UpdateContents(
+            hasCalendarData,
+            events,
+            privacyMode,
+            clockFormat);
+        if (!changed || anchor is not { } currentAnchor)
+        {
+            return;
+        }
+        UpdateLayout();
+        if (IsPinned)
+        {
+            if (pinnedPosition is { } position)
+            {
+                MoveNative(position.Left, position.Top);
+            }
+            return;
+        }
+        var screen = Screen.FromPoint(currentAnchor);
+        Position(
+            currentAnchor,
+            iconRadius,
+            screen,
+            MonitorDpi(currentAnchor));
+    }
+
+    private bool UpdateContents(
+        bool hasCalendarData,
+        IReadOnlyList<CalendarEvent> events,
+        bool privacyMode,
+        string? clockFormat)
+    {
         var now = DateTimeOffset.UtcNow;
         var visibleEvents = hasCalendarData ? events : [];
-        MeetingItems.ItemsSource = visibleEvents
-            .Select(meeting => new TrayFlyoutItem(
+        var items = visibleEvents
+            .Select(meeting => CreateItem(
                 meeting,
-                MeetingPrivacy.TrayLabel(
-                    meeting,
-                    privacyMode,
-                    clockFormat,
-                    meeting.Start <= now && meeting.End > now)))
+                privacyMode,
+                clockFormat,
+                meeting.Start <= now && meeting.End > now))
             .ToArray();
+        if (hasRenderedContents &&
+            lastHasCalendarData == hasCalendarData &&
+            lastItems.SequenceEqual(items))
+        {
+            return false;
+        }
+        hasRenderedContents = true;
+        lastHasCalendarData = hasCalendarData;
+        lastItems = items;
+        MeetingItems.ItemsSource = items;
         EmptyText.Visibility = visibleEvents.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -76,19 +181,44 @@ public partial class TrayFlyoutWindow : Window
         MeetingScroller.Visibility = visibleEvents.Count == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
+        return true;
+    }
 
-        var screen = Screen.FromPoint(anchor);
-        var dpi = MonitorDpi(anchor);
-        MaxHeight = Math.Min(
-            MaxHeight,
-            Math.Max(
-                100,
-                screen.WorkingArea.Height * DefaultDpi / (double)dpi - FlyoutGap * 2));
-        Opacity = 0;
-        Show();
-        UpdateLayout();
-        Position(anchor, iconRadius, screen, dpi);
-        Opacity = 1;
+    private static TrayFlyoutItem CreateItem(
+        CalendarEvent meeting,
+        bool privacyMode,
+        string? clockFormat,
+        bool inProgress)
+    {
+        var label = MeetingPrivacy.TrayLabel(
+            meeting,
+            privacyMode,
+            clockFormat);
+        var status = TrayMeetingStyle.StatusDescription(meeting);
+        return new TrayFlyoutItem(
+            meeting,
+            label,
+            inProgress ? $"{status}, in progress: {label}" : $"{status}: {label}",
+            TrayMeetingStyle.StatusGlyph(meeting),
+            status,
+            TrayMeetingStyle.StatusColor(meeting),
+            TrayMeetingStyle.CalendarColor(meeting.CalendarColor),
+            inProgress ? Visibility.Visible : Visibility.Collapsed,
+            M365Origins.IsOutlookWebLink(meeting.OutlookWebLink)
+                ? Visibility.Visible
+                : Visibility.Collapsed,
+            inProgress
+                ? $"Open full-screen reminder for {label}"
+                : $"Preview {label}");
+    }
+
+    private void SetAutomaticSizeLimits(Screen screen, uint dpi)
+    {
+        if (IsPinned) return;
+        MaxWidth = Math.Max(320, screen.WorkingArea.Width * DefaultDpi / (double)dpi);
+        MaxHeight = Math.Max(
+            180,
+            screen.WorkingArea.Height * DefaultDpi / (double)dpi - FlyoutGap * 2);
     }
 
     private void Position(
@@ -109,11 +239,16 @@ public partial class TrayFlyoutWindow : Window
             FlyoutGap,
             Rect(screen.Bounds),
             Rect(screen.WorkingArea));
+        MoveNative(position.X, position.Y);
+    }
+
+    private void MoveNative(int left, int top)
+    {
         _ = SetWindowPos(
-            handle,
+            new WindowInteropHelper(this).Handle,
             IntPtr.Zero,
-            position.X,
-            position.Y,
+            left,
+            top,
             0,
             0,
             NoSize | NoActivate | NoZOrder);
@@ -135,11 +270,21 @@ public partial class TrayFlyoutWindow : Window
 
     private void Meeting_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: CalendarEvent meeting })
+        if (sender is Button { Tag: CalendarEvent meeting })
         {
-            return;
+            meetingSelected(meeting);
         }
-        meetingSelected(meeting);
+    }
+
+    private void ReminderAction_Click(object sender, RoutedEventArgs e) =>
+        Meeting_Click(sender, e);
+
+    private void OutlookAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: CalendarEvent meeting })
+        {
+            outlookSelected(meeting);
+        }
     }
 
     private void Window_MouseRightButtonUp(
@@ -152,18 +297,104 @@ public partial class TrayFlyoutWindow : Window
 
     private void Pin_Click(object sender, RoutedEventArgs e)
     {
-        IsPinned = !IsPinned;
-        PinButton.Content = IsPinned ? "Unpin" : "Pin";
-        System.Windows.Automation.AutomationProperties.SetName(
-            PinButton,
-            IsPinned ? "Unpin flyout" : "Pin flyout");
-        FlyoutHeader.Cursor = IsPinned
-            ? System.Windows.Input.Cursors.SizeAll
-            : null;
         if (!IsPinned)
         {
-            unpinRequested();
+            IsPinned = true;
+            SizeToContent = SizeToContent.Manual;
+            Width = ActualWidth;
+            Height = ActualHeight;
+            var pinScreen = Screen.FromPoint(anchor ?? System.Windows.Forms.Cursor.Position);
+            SetPinnedSizeLimits(pinScreen, MonitorDpi(
+                new System.Drawing.Point(
+                    pinScreen.Bounds.Left + pinScreen.Bounds.Width / 2,
+                    pinScreen.Bounds.Top + pinScreen.Bounds.Height / 2)));
+            ResizeMode = ResizeMode.CanResizeWithGrip;
+            PinButton.Content = "Unpin";
+            ResizeGrip.Visibility = Visibility.Visible;
+            System.Windows.Automation.AutomationProperties.SetName(
+                PinButton,
+                "Unpin flyout");
+            FlyoutHeader.Cursor = System.Windows.Input.Cursors.SizeAll;
+            RestorePinnedBounds();
+            SchedulePinnedBoundsSave();
+            return;
         }
+
+        PersistPinnedBounds();
+        IsPinned = false;
+        unpinRequested();
+    }
+
+    private void RestorePinnedBounds()
+    {
+        if (pinnedBounds() is not { } saved)
+        {
+            return;
+        }
+        applyingPinnedBounds = true;
+        var savedPoint = new System.Drawing.Point(
+            saved.Left + saved.Width / 2,
+            saved.Top + saved.Height / 2);
+        var screen = Screen.AllScreens.FirstOrDefault(candidate =>
+            candidate.Bounds.Contains(savedPoint)) ?? Screen.PrimaryScreen!;
+        var dpi = MonitorDpi(new System.Drawing.Point(
+            screen.Bounds.Left + screen.Bounds.Width / 2,
+            screen.Bounds.Top + screen.Bounds.Height / 2));
+        var restored = TrayFlyoutBoundsPolicy.Restore(
+            saved,
+            Rect(screen.WorkingArea),
+            dpi);
+        SetPinnedSizeLimits(screen, dpi);
+        Width = restored.Width * DefaultDpi / (double)dpi;
+        Height = restored.Height * DefaultDpi / (double)dpi;
+        UpdateLayout();
+        _ = SetWindowPos(
+            new WindowInteropHelper(this).Handle,
+            IntPtr.Zero,
+            restored.Left,
+            restored.Top,
+            restored.Width,
+            restored.Height,
+            NoActivate | NoZOrder);
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => applyingPinnedBounds = false);
+    }
+
+    private void SetPinnedSizeLimits(Screen screen, uint dpi)
+    {
+        MaxWidth = screen.WorkingArea.Width * DefaultDpi / (double)dpi;
+        MaxHeight = screen.WorkingArea.Height * DefaultDpi / (double)dpi;
+        MinWidth = Math.Min(320, MaxWidth);
+        MinHeight = Math.Min(180, MaxHeight);
+    }
+
+    private void SchedulePinnedBoundsSave()
+    {
+        if (!IsPinned || applyingPinnedBounds) return;
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    private void PersistPinnedBounds()
+    {
+        if (!IsPinned || !IsVisible) return;
+        saveTimer.Stop();
+        if (!GetWindowRect(
+                new WindowInteropHelper(this).Handle,
+                out var bounds))
+        {
+            return;
+        }
+        var center = new System.Drawing.Point(
+            bounds.Left + (bounds.Right - bounds.Left) / 2,
+            bounds.Top + (bounds.Bottom - bounds.Top) / 2);
+        savePinnedBounds(new TrayFlyoutBounds(
+            bounds.Left,
+            bounds.Top,
+            bounds.Right - bounds.Left,
+            bounds.Bottom - bounds.Top,
+            MonitorDpi(center)));
     }
 
     private void Header_MouseLeftButtonDown(
@@ -180,6 +411,14 @@ public partial class TrayFlyoutWindow : Window
         {
             DragMove();
         }
+    }
+
+    private void ResizeGrip_DragDelta(
+        object sender,
+        System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        Width = Math.Min(MaxWidth, Math.Max(MinWidth, Width + e.HorizontalChange));
+        Height = Math.Min(MaxHeight, Math.Max(MinHeight, Height + e.VerticalChange));
     }
 
     [DllImport("user32.dll")]
@@ -212,7 +451,18 @@ public partial class TrayFlyoutWindow : Window
 
     private sealed record TrayFlyoutItem(
         CalendarEvent Event,
-        string Label);
+        string Label,
+        string AccessibleLabel,
+        string StatusGlyph,
+        string StatusDescription,
+        string StatusBrush,
+        string? CalendarBrush,
+        Visibility InProgressVisibility,
+        Visibility OutlookVisibility,
+        string ReminderActionLabel)
+    {
+        public override string ToString() => AccessibleLabel;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint

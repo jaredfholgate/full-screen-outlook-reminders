@@ -62,10 +62,14 @@ public static class MeetingEligibility
     public static bool IsEligible(
         CalendarEvent calendarEvent,
         IReadOnlyCollection<string>? includedResponseStatuses,
-        bool ignoreEventsWithoutMeetingLink)
+        bool ignoreEventsWithoutMeetingLink,
+        IReadOnlyCollection<string>? excludedSubjectKeywords = null)
     {
         if (calendarEvent.IsAllDay ||
             calendarEvent.IsCancelled ||
+            SubjectExclusionPolicy.IsExcluded(
+                calendarEvent.Subject,
+                excludedSubjectKeywords) ||
             (ignoreEventsWithoutMeetingLink &&
              !JoinLinkSelector.IsWebUrl(calendarEvent.JoinUrl)))
         {

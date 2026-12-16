@@ -12,7 +12,8 @@ public static class ReminderOverlapPolicy
         CalendarEvent selected,
         DateTimeOffset now,
         bool ignoreEventsWithoutMeetingLink,
-        IReadOnlyCollection<string>? includedResponseStatuses)
+        IReadOnlyCollection<string>? includedResponseStatuses,
+        IReadOnlyCollection<string>? excludedSubjectKeywords = null)
     {
         var group = events
             .Where(candidate =>
@@ -21,7 +22,8 @@ public static class ReminderOverlapPolicy
                  MeetingEligibility.IsEligible(
                      candidate,
                      includedResponseStatuses,
-                     ignoreEventsWithoutMeetingLink) &&
+                     ignoreEventsWithoutMeetingLink,
+                     excludedSubjectKeywords) &&
                  Overlaps(selected, candidate)))
             .DistinctBy(ReminderPolicy.EventKey, StringComparer.Ordinal)
             .OrderBy(candidate => candidate.Start)
