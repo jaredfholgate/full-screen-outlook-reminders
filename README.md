@@ -34,7 +34,7 @@ Open **Settings** from the Into Focus tray menu. Sign in to Outlook if prompted,
 - Customize screens, appearance, clock format, privacy mode, and reminder sounds.
 - Choose the tray icon action, whether to start with Windows, and whether to check for or install updates automatically.
 
-The primary calendar is always included. By default, reminders appear one minute before a meeting on all screens and play a sound; the app starts with Windows. Automatic update checks and installation are off. Use the tray menu to pause or resume reminders, or **Demo reminder** in Settings to preview one.
+The primary calendar is always included. By default, reminders appear one minute before a meeting on all screens and play a sound; the app starts with Windows. Automatic update checks and installation are off. Hover over the tray icon to see current and upcoming meetings; select one to open its full-screen reminder. The same event-count setting controls both the hover flyout and tray menu. Use the tray menu to pause or resume reminders, or **Demo reminder** in Settings to preview one.
 
 See the [settings reference](https://github.com/jaredfholgate/into-focus/blob/main/docs/settings.md) for all options and defaults.
 

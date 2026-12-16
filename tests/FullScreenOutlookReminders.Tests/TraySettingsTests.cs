@@ -76,6 +76,36 @@ public sealed class TraySettingsTests
     }
 
     [Fact]
+    public void TrayHover_ClosesAfterPointerLeavesBothAreas()
+    {
+        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+
+        Assert.False(policy.ShouldClose(false, false, Now));
+        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(349)));
+        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(350)));
+    }
+
+    [Fact]
+    public void TrayHover_ReentryResetsCloseDelay()
+    {
+        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+
+        Assert.False(policy.ShouldClose(false, false, Now));
+        Assert.False(policy.ShouldClose(true, false, Now.AddMilliseconds(300)));
+        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(400)));
+        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(750)));
+    }
+
+    [Fact]
+    public void TrayHover_FlyoutOrIconKeepsFlyoutOpen()
+    {
+        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+
+        Assert.False(policy.ShouldClose(true, false, Now.AddSeconds(1)));
+        Assert.False(policy.ShouldClose(false, true, Now.AddSeconds(2)));
+    }
+
+    [Fact]
     public void TransientStatus_ClearsOnlyLatestSuccessfulMessage()
     {
         Assert.True(TransientStatusPolicy.ShouldClear(
