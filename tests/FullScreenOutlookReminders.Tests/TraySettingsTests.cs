@@ -147,6 +147,18 @@ public sealed class TraySettingsTests
             Now.AddSeconds(11.5)));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void TrayHover_ContextMenuAndMeetingActionsRespectPin(
+        bool isPinned,
+        bool shouldDismiss)
+    {
+        Assert.Equal(
+            shouldDismiss,
+            TrayHoverPolicy.ShouldDismissAfterAction(isPinned));
+    }
+
     [Fact]
     public void TrayHover_DelaysOpenUntilPointerStaysOnIcon()
     {

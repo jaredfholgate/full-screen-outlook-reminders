@@ -7,6 +7,9 @@ public sealed class TrayHoverPolicy(
     private DateTimeOffset? hoverSince;
     private DateTimeOffset? outsideSince;
 
+    public static bool ShouldDismissAfterAction(bool isPinned) =>
+        !isPinned;
+
     public bool ShouldOpen(
         bool pointerOverIcon,
         DateTimeOffset now)
