@@ -16,8 +16,18 @@ public partial class TrayFlyoutWindow : Window
     private const uint NoActivate = 0x0010;
     private const uint NoZOrder = 0x0004;
     private const uint NearestMonitor = 0x0002;
+    private const int NcHitTest = 0x0084;
+    private const int HitLeft = 10;
+    private const int HitRight = 11;
+    private const int HitTop = 12;
+    private const int HitTopLeft = 13;
+    private const int HitTopRight = 14;
+    private const int HitBottom = 15;
+    private const int HitBottomLeft = 16;
+    private const int HitBottomRight = 17;
     private const int DefaultDpi = 96;
     private const int FlyoutGap = 8;
+    private const double ResizeBorder = 8;
     private readonly Action<CalendarEvent> meetingSelected;
     private readonly Action<CalendarEvent> outlookSelected;
     private readonly Action<System.Drawing.Point> showContextMenu;
@@ -65,6 +75,14 @@ public partial class TrayFlyoutWindow : Window
     }
 
     public bool IsPinned { get; private set; }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        HwndSource.FromHwnd(
+                new WindowInteropHelper(this).Handle)?
+            .AddHook(WindowProc);
+    }
 
     public bool ContainsScreenPoint(System.Drawing.Point point)
     {
@@ -308,9 +326,8 @@ public partial class TrayFlyoutWindow : Window
                 new System.Drawing.Point(
                     pinScreen.Bounds.Left + pinScreen.Bounds.Width / 2,
                     pinScreen.Bounds.Top + pinScreen.Bounds.Height / 2)));
-            ResizeMode = ResizeMode.CanResizeWithGrip;
+            ResizeMode = ResizeMode.CanResize;
             PinButton.Content = "Unpin";
-            ResizeGrip.Visibility = Visibility.Visible;
             System.Windows.Automation.AutomationProperties.SetName(
                 PinButton,
                 "Unpin flyout");
@@ -413,12 +430,42 @@ public partial class TrayFlyoutWindow : Window
         }
     }
 
-    private void ResizeGrip_DragDelta(
-        object sender,
-        System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    private IntPtr WindowProc(
+        IntPtr handle,
+        int message,
+        IntPtr wParam,
+        IntPtr lParam,
+        ref bool handled)
     {
-        Width = Math.Min(MaxWidth, Math.Max(MinWidth, Width + e.HorizontalChange));
-        Height = Math.Min(MaxHeight, Math.Max(MinHeight, Height + e.VerticalChange));
+        if (message != NcHitTest || !IsPinned)
+        {
+            return IntPtr.Zero;
+        }
+        var x = unchecked((short)((long)lParam & 0xffff));
+        var y = unchecked((short)(((long)lParam >> 16) & 0xffff));
+        var point = PointFromScreen(new System.Windows.Point(x, y));
+        var left = point.X <= ResizeBorder;
+        var right = point.X >= ActualWidth - ResizeBorder;
+        var top = point.Y <= ResizeBorder;
+        var bottom = point.Y >= ActualHeight - ResizeBorder;
+        var hit = (left, right, top, bottom) switch
+        {
+            (true, _, true, _) => HitTopLeft,
+            (_, true, true, _) => HitTopRight,
+            (true, _, _, true) => HitBottomLeft,
+            (_, true, _, true) => HitBottomRight,
+            (true, _, _, _) => HitLeft,
+            (_, true, _, _) => HitRight,
+            (_, _, true, _) => HitTop,
+            (_, _, _, true) => HitBottom,
+            _ => 0,
+        };
+        if (hit == 0)
+        {
+            return IntPtr.Zero;
+        }
+        handled = true;
+        return new IntPtr(hit);
     }
 
     [DllImport("user32.dll")]
