@@ -134,7 +134,7 @@
                                 <ColumnDefinition Width="92"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock VerticalAlignment="Center"
-                                       Text="Events shown in the tray menu"/>
+                                       Text="Events shown in the tray flyout and menu"/>
                             <TextBox x:Name="UpcomingCountTextBox"
                                      Grid.Column="1"
                                      Margin="12,0,0,0"

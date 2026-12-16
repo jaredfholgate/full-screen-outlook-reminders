@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using System.Windows.Threading;
 using FullScreenOutlookReminders.Core;
 
 namespace FullScreenOutlookReminders.Services;
@@ -22,6 +23,13 @@ public sealed class TrayController : IDisposable
     private readonly Func<bool> privacyMode;
     private readonly Func<string> clickAction;
     private readonly Action exit;
+    private readonly TrayFlyoutWindow flyout;
+    private readonly TrayHoverPolicy hoverPolicy = new(TimeSpan.FromMilliseconds(350));
+    private readonly DispatcherTimer hoverTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(100),
+    };
+    private Rectangle iconHoverBounds;
 
     public TrayController(
         Action showSettings,
@@ -53,7 +61,13 @@ public sealed class TrayController : IDisposable
             ? Icon.ExtractAssociatedIcon(processPath)
             : null;
         pausedIcon = AppIconProvider.PausedTrayIcon;
-        menu.Opening += (_, _) => BuildMenu();
+        menu.Opening += (_, _) =>
+        {
+            HideFlyout();
+            BuildMenu();
+        };
+        flyout = new TrayFlyoutWindow(SelectFlyoutMeeting);
+        hoverTimer.Tick += (_, _) => PollHover();
         BuildMenu();
         icon = new NotifyIcon
         {
@@ -64,6 +78,7 @@ public sealed class TrayController : IDisposable
         };
         icon.MouseClick += (_, args) =>
         {
+            HideFlyout();
             if (args.Button != MouseButtons.Left) return;
             var action = clickAction();
             if (TrayClickPolicy.ShowsSettings(action))
@@ -94,6 +109,7 @@ public sealed class TrayController : IDisposable
                     : "The calendar is still loading. Try again shortly.",
                 ToolTipIcon.Info);
         };
+        icon.MouseMove += (_, _) => ShowFlyout();
     }
 
     private void BuildMenu()
@@ -165,12 +181,68 @@ public sealed class TrayController : IDisposable
             : "Into Focus - paused";
     }
 
+    private void ShowFlyout()
+    {
+        var cursor = Cursor.Position;
+        var radius = Math.Max(16, SystemInformation.SmallIconSize.Width);
+        var cursorBounds = new Rectangle(
+            cursor.X - radius,
+            cursor.Y - radius,
+            radius * 2,
+            radius * 2);
+        if (flyout.IsVisible)
+        {
+            iconHoverBounds = Rectangle.Union(iconHoverBounds, cursorBounds);
+            return;
+        }
+
+        iconHoverBounds = cursorBounds;
+        hoverPolicy.Reset();
+        var calendar = events();
+        flyout.ShowAt(
+            cursor,
+            calendar.HasCalendarData,
+            calendar.Events,
+            privacyMode(),
+            clockFormat());
+        hoverTimer.Start();
+    }
+
+    private void PollHover()
+    {
+        var cursor = Cursor.Position;
+        if (!hoverPolicy.ShouldClose(
+                iconHoverBounds.Contains(cursor),
+                flyout.ContainsScreenPoint(cursor),
+                DateTimeOffset.UtcNow))
+        {
+            return;
+        }
+        HideFlyout();
+    }
+
+    private void SelectFlyoutMeeting(CalendarEvent meeting)
+    {
+        HideFlyout();
+        preview(meeting);
+    }
+
+    private void HideFlyout()
+    {
+        hoverTimer.Stop();
+        hoverPolicy.Reset();
+        flyout.Hide();
+        iconHoverBounds = Rectangle.Empty;
+    }
+
     public void Dispose()
     {
+        hoverTimer.Stop();
         icon.Visible = false;
         icon.Dispose();
         applicationIcon?.Dispose();
         pausedIcon?.Dispose();
+        flyout.Close();
         menu.Dispose();
     }
 }
