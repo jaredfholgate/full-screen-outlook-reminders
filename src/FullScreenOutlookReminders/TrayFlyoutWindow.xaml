@@ -13,6 +13,7 @@
         ShowInTaskbar="False"
         SizeToContent="Height"
         Topmost="True"
+        MouseRightButtonUp="Window_MouseRightButtonUp"
         WindowStyle="None">
     <Border Padding="14"
             Background="{DynamicResource SurfaceBrush}"
@@ -24,11 +25,27 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <TextBlock Margin="4,0,4,10"
-                       FontSize="15"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource ForegroundBrush}"
-                       Text="Upcoming meetings"/>
+            <Grid x:Name="FlyoutHeader"
+                  Margin="4,0,4,8"
+                  Background="Transparent"
+                  MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ForegroundBrush}"
+                           Text="Upcoming meetings"/>
+                <Button x:Name="PinButton"
+                        Grid.Column="1"
+                        Margin="10,0,0,0"
+                        Padding="9,3"
+                        AutomationProperties.Name="Pin flyout"
+                        Click="Pin_Click"
+                        Content="Pin"/>
+            </Grid>
             <Grid Grid.Row="1">
                 <TextBlock x:Name="EmptyText"
                            Margin="4,2"

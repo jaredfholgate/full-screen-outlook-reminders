@@ -1,23 +1,45 @@
 namespace FullScreenOutlookReminders.Core;
 
-public sealed class TrayHoverPolicy(TimeSpan gracePeriod)
+public sealed class TrayHoverPolicy(
+    TimeSpan openDelay,
+    TimeSpan closeDelay)
 {
+    private DateTimeOffset? hoverSince;
     private DateTimeOffset? outsideSince;
+
+    public bool ShouldOpen(
+        bool pointerOverIcon,
+        DateTimeOffset now)
+    {
+        if (!pointerOverIcon)
+        {
+            hoverSince = null;
+            return false;
+        }
+
+        hoverSince ??= now;
+        return now - hoverSince >= openDelay;
+    }
 
     public bool ShouldClose(
         bool pointerOverIcon,
         bool pointerOverFlyout,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool isPinned = false)
     {
-        if (pointerOverIcon || pointerOverFlyout)
+        if (isPinned || pointerOverIcon || pointerOverFlyout)
         {
             outsideSince = null;
             return false;
         }
 
         outsideSince ??= now;
-        return now - outsideSince >= gracePeriod;
+        return now - outsideSince >= closeDelay;
     }
 
-    public void Reset() => outsideSince = null;
+    public void Reset()
+    {
+        hoverSince = null;
+        outsideSince = null;
+    }
 }

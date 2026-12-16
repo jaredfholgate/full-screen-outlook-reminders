@@ -23,8 +23,10 @@ public sealed class TrayController : IDisposable
     private readonly Func<bool> privacyMode;
     private readonly Func<string> clickAction;
     private readonly Action exit;
-    private readonly TrayFlyoutWindow flyout;
-    private readonly TrayHoverPolicy hoverPolicy = new(TimeSpan.FromMilliseconds(350));
+    private TrayFlyoutWindow? flyout;
+    private readonly TrayHoverPolicy hoverPolicy = new(
+        TimeSpan.FromMilliseconds(700),
+        TimeSpan.FromMilliseconds(500));
     private readonly DispatcherTimer hoverTimer = new()
     {
         Interval = TimeSpan.FromMilliseconds(100),
@@ -66,7 +68,6 @@ public sealed class TrayController : IDisposable
             HideFlyout();
             BuildMenu();
         };
-        flyout = new TrayFlyoutWindow(SelectFlyoutMeeting);
         hoverTimer.Tick += (_, _) => PollHover();
         BuildMenu();
         icon = new NotifyIcon
@@ -184,41 +185,82 @@ public sealed class TrayController : IDisposable
     private void ShowFlyout()
     {
         var cursor = Cursor.Position;
-        var radius = Math.Max(16, SystemInformation.SmallIconSize.Width);
+        var radius = HoverRadius();
         var cursorBounds = new Rectangle(
             cursor.X - radius,
             cursor.Y - radius,
             radius * 2,
             radius * 2);
-        if (flyout.IsVisible)
+        if (flyout is not null)
         {
             iconHoverBounds = Rectangle.Union(iconHoverBounds, cursorBounds);
             return;
         }
 
-        iconHoverBounds = cursorBounds;
-        hoverPolicy.Reset();
-        var calendar = events();
-        flyout.ShowAt(
-            cursor,
-            calendar.HasCalendarData,
-            calendar.Events,
-            privacyMode(),
-            clockFormat());
-        hoverTimer.Start();
+        if (iconHoverBounds.IsEmpty)
+        {
+            iconHoverBounds = cursorBounds;
+            hoverPolicy.Reset();
+        }
+        else
+        {
+            iconHoverBounds = Rectangle.Union(iconHoverBounds, cursorBounds);
+        }
+        if (!hoverTimer.IsEnabled)
+        {
+            hoverTimer.Start();
+        }
     }
 
     private void PollHover()
     {
         var cursor = Cursor.Position;
+        if (flyout is null)
+        {
+            if (!hoverPolicy.ShouldOpen(iconHoverBounds.Contains(cursor), DateTimeOffset.UtcNow))
+            {
+                if (!iconHoverBounds.Contains(cursor))
+                {
+                    CancelPendingFlyout();
+                }
+                return;
+            }
+
+            var calendar = events();
+            var window = new TrayFlyoutWindow(
+                SelectFlyoutMeeting,
+                ShowFlyoutContextMenu,
+                HideFlyout);
+            flyout = window;
+            window.ShowAt(
+                cursor,
+                HoverRadius(),
+                calendar.HasCalendarData,
+                calendar.Events,
+                privacyMode(),
+                clockFormat());
+            return;
+        }
+
         if (!hoverPolicy.ShouldClose(
                 iconHoverBounds.Contains(cursor),
                 flyout.ContainsScreenPoint(cursor),
-                DateTimeOffset.UtcNow))
+                DateTimeOffset.UtcNow,
+                flyout.IsPinned))
         {
             return;
         }
         HideFlyout();
+    }
+
+    private static int HoverRadius() =>
+        Math.Max(16, SystemInformation.SmallIconSize.Width);
+
+    private void CancelPendingFlyout()
+    {
+        hoverTimer.Stop();
+        hoverPolicy.Reset();
+        iconHoverBounds = Rectangle.Empty;
     }
 
     private void SelectFlyoutMeeting(CalendarEvent meeting)
@@ -227,11 +269,18 @@ public sealed class TrayController : IDisposable
         preview(meeting);
     }
 
+    private void ShowFlyoutContextMenu(System.Drawing.Point position)
+    {
+        HideFlyout();
+        menu.Show(position);
+    }
+
     private void HideFlyout()
     {
         hoverTimer.Stop();
         hoverPolicy.Reset();
-        flyout.Hide();
+        flyout?.Close();
+        flyout = null;
         iconHoverBounds = Rectangle.Empty;
     }
 
@@ -242,7 +291,7 @@ public sealed class TrayController : IDisposable
         icon.Dispose();
         applicationIcon?.Dispose();
         pausedIcon?.Dispose();
-        flyout.Close();
+        flyout?.Close();
         menu.Dispose();
     }
 }

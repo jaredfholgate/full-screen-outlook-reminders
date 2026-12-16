@@ -78,31 +78,153 @@ public sealed class TraySettingsTests
     [Fact]
     public void TrayHover_ClosesAfterPointerLeavesBothAreas()
     {
-        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
 
         Assert.False(policy.ShouldClose(false, false, Now));
-        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(349)));
-        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(350)));
+        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(499)));
+        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(500)));
     }
 
     [Fact]
     public void TrayHover_ReentryResetsCloseDelay()
     {
-        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
 
         Assert.False(policy.ShouldClose(false, false, Now));
         Assert.False(policy.ShouldClose(true, false, Now.AddMilliseconds(300)));
         Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(400)));
-        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(750)));
+        Assert.True(policy.ShouldClose(false, false, Now.AddMilliseconds(900)));
     }
 
     [Fact]
     public void TrayHover_FlyoutOrIconKeepsFlyoutOpen()
     {
-        var policy = new TrayHoverPolicy(TimeSpan.FromMilliseconds(350));
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
 
         Assert.False(policy.ShouldClose(true, false, Now.AddSeconds(1)));
         Assert.False(policy.ShouldClose(false, true, Now.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void TrayHover_GapAllowsPointerToReachFlyout()
+    {
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
+
+        Assert.False(policy.ShouldClose(true, false, Now));
+        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(100)));
+        Assert.False(policy.ShouldClose(false, false, Now.AddMilliseconds(400)));
+        Assert.False(policy.ShouldClose(false, true, Now.AddMilliseconds(450)));
+        Assert.False(policy.ShouldClose(false, true, Now.AddSeconds(5)));
+    }
+
+    [Fact]
+    public void TrayHover_PinnedFlyoutDoesNotClose()
+    {
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
+
+        Assert.False(policy.ShouldClose(
+            false,
+            false,
+            Now.AddSeconds(10),
+            isPinned: true));
+        Assert.False(policy.ShouldClose(
+            false,
+            false,
+            Now.AddSeconds(11)));
+        Assert.True(policy.ShouldClose(
+            false,
+            false,
+            Now.AddSeconds(11.5)));
+    }
+
+    [Fact]
+    public void TrayHover_DelaysOpenUntilPointerStaysOnIcon()
+    {
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
+
+        Assert.False(policy.ShouldOpen(true, Now));
+        Assert.False(policy.ShouldOpen(true, Now.AddMilliseconds(699)));
+        Assert.True(policy.ShouldOpen(true, Now.AddMilliseconds(700)));
+    }
+
+    [Fact]
+    public void TrayHover_LeavingBeforeDelayRestartsOpenDelay()
+    {
+        var policy = new TrayHoverPolicy(
+            TimeSpan.FromMilliseconds(700),
+            TimeSpan.FromMilliseconds(500));
+
+        Assert.False(policy.ShouldOpen(true, Now));
+        Assert.False(policy.ShouldOpen(false, Now.AddMilliseconds(600)));
+        Assert.False(policy.ShouldOpen(true, Now.AddMilliseconds(800)));
+        Assert.True(policy.ShouldOpen(true, Now.AddMilliseconds(1500)));
+    }
+
+    [Fact]
+    public void TrayFlyoutPlacement_BottomTaskbarNeverCoversIcon()
+    {
+        var screen = new TrayFlyoutRect(0, 0, 1920, 1080);
+        var workingArea = new TrayFlyoutRect(0, 0, 1920, 1032);
+
+        var position = TrayFlyoutPlacement.Place(
+            new TrayFlyoutPoint(1720, 1056),
+            width: 360,
+            height: 240,
+            iconRadius: 24,
+            gap: 8,
+            screen,
+            workingArea);
+
+        Assert.Equal(1540, position.X);
+        Assert.Equal(784, position.Y);
+        Assert.True(position.Y + 240 <= 1056 - 24 - 8);
+    }
+
+    [Fact]
+    public void TrayFlyoutPlacement_UsesDpiScaledPixelSizeAndWorkingArea()
+    {
+        var position = TrayFlyoutPlacement.Place(
+            new TrayFlyoutPoint(2876, 2112),
+            width: 540,
+            height: 360,
+            iconRadius: 24,
+            gap: 8,
+            new TrayFlyoutRect(1920, 0, 3840, 2160),
+            new TrayFlyoutRect(1920, 0, 3840, 2088));
+
+        Assert.Equal(2606, position.X);
+        Assert.Equal(1720, position.Y);
+        Assert.InRange(position.X, 1920, 3840 - 540);
+        Assert.InRange(position.Y, 0, 2088 - 360);
+    }
+
+    [Fact]
+    public void TrayFlyoutPlacement_HandlesSideTaskbar()
+    {
+        var position = TrayFlyoutPlacement.Place(
+            new TrayFlyoutPoint(1890, 540),
+            width: 360,
+            height: 240,
+            iconRadius: 16,
+            gap: 8,
+            new TrayFlyoutRect(0, 0, 1920, 1080),
+            new TrayFlyoutRect(0, 0, 1860, 1080));
+
+        Assert.Equal(1500, position.X);
+        Assert.Equal(420, position.Y);
+        Assert.True(position.X + 360 <= 1890 - 16 - 8);
     }
 
     [Fact]
