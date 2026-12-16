@@ -13,13 +13,25 @@ public partial class TrayFlyoutWindow : Window
     private const uint NoSize = 0x0001;
     private const uint NoActivate = 0x0010;
     private const uint NoZOrder = 0x0004;
+    private const uint NearestMonitor = 0x0002;
+    private const int DefaultDpi = 96;
+    private const int FlyoutGap = 8;
     private readonly Action<CalendarEvent> meetingSelected;
+    private readonly Action<System.Drawing.Point> showContextMenu;
+    private readonly Action unpinRequested;
 
-    public TrayFlyoutWindow(Action<CalendarEvent> meetingSelected)
+    public TrayFlyoutWindow(
+        Action<CalendarEvent> meetingSelected,
+        Action<System.Drawing.Point> showContextMenu,
+        Action unpinRequested)
     {
         this.meetingSelected = meetingSelected;
+        this.showContextMenu = showContextMenu;
+        this.unpinRequested = unpinRequested;
         InitializeComponent();
     }
+
+    public bool IsPinned { get; private set; }
 
     public bool ContainsScreenPoint(System.Drawing.Point point)
     {
@@ -38,6 +50,7 @@ public partial class TrayFlyoutWindow : Window
 
     public void ShowAt(
         System.Drawing.Point anchor,
+        int iconRadius,
         bool hasCalendarData,
         IReadOnlyList<CalendarEvent> events,
         bool privacyMode,
@@ -64,44 +77,60 @@ public partial class TrayFlyoutWindow : Window
             ? Visibility.Collapsed
             : Visibility.Visible;
 
+        var screen = Screen.FromPoint(anchor);
+        var dpi = MonitorDpi(anchor);
+        MaxHeight = Math.Min(
+            MaxHeight,
+            Math.Max(
+                100,
+                screen.WorkingArea.Height * DefaultDpi / (double)dpi - FlyoutGap * 2));
         Opacity = 0;
-        if (!IsVisible)
-        {
-            Show();
-        }
+        Show();
         UpdateLayout();
-        Position(anchor);
+        Position(anchor, iconRadius, screen, dpi);
         Opacity = 1;
     }
 
-    private void Position(System.Drawing.Point anchor)
+    private void Position(
+        System.Drawing.Point anchor,
+        int iconRadius,
+        Screen screen,
+        uint dpi)
     {
         var handle = new WindowInteropHelper(this).Handle;
-        var scale = GetDpiForWindow(handle) / 96d;
+        var scale = dpi / (double)DefaultDpi;
         var width = (int)Math.Ceiling(ActualWidth * scale);
         var height = (int)Math.Ceiling(ActualHeight * scale);
-        var workingArea = Screen.FromPoint(anchor).WorkingArea;
-        var left = Math.Clamp(
-            anchor.X - width / 2,
-            workingArea.Left,
-            Math.Max(workingArea.Left, workingArea.Right - width));
-        var top = anchor.Y - height - 8;
-        if (top < workingArea.Top)
-        {
-            top = anchor.Y + 8;
-        }
-        top = Math.Clamp(
-            top,
-            workingArea.Top,
-            Math.Max(workingArea.Top, workingArea.Bottom - height));
+        var position = TrayFlyoutPlacement.Place(
+            new TrayFlyoutPoint(anchor.X, anchor.Y),
+            width,
+            height,
+            iconRadius,
+            FlyoutGap,
+            Rect(screen.Bounds),
+            Rect(screen.WorkingArea));
         _ = SetWindowPos(
             handle,
             IntPtr.Zero,
-            left,
-            top,
+            position.X,
+            position.Y,
             0,
             0,
             NoSize | NoActivate | NoZOrder);
+    }
+
+    private static TrayFlyoutRect Rect(Rectangle value) =>
+        new(value.Left, value.Top, value.Right, value.Bottom);
+
+    private static uint MonitorDpi(System.Drawing.Point point)
+    {
+        var monitor = MonitorFromPoint(
+            new NativePoint { X = point.X, Y = point.Y },
+            NearestMonitor);
+        return monitor != IntPtr.Zero &&
+               GetDpiForMonitor(monitor, 0, out var dpiX, out _) == 0
+            ? dpiX
+            : DefaultDpi;
     }
 
     private void Meeting_Click(object sender, RoutedEventArgs e)
@@ -110,12 +139,60 @@ public partial class TrayFlyoutWindow : Window
         {
             return;
         }
-        Hide();
         meetingSelected(meeting);
     }
 
+    private void Window_MouseRightButtonUp(
+        object sender,
+        System.Windows.Input.MouseButtonEventArgs e)
+    {
+        showContextMenu(System.Windows.Forms.Cursor.Position);
+        e.Handled = true;
+    }
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        IsPinned = !IsPinned;
+        PinButton.Content = IsPinned ? "Unpin" : "Pin";
+        System.Windows.Automation.AutomationProperties.SetName(
+            PinButton,
+            IsPinned ? "Unpin flyout" : "Pin flyout");
+        FlyoutHeader.Cursor = IsPinned
+            ? System.Windows.Input.Cursors.SizeAll
+            : null;
+        if (!IsPinned)
+        {
+            unpinRequested();
+        }
+    }
+
+    private void Header_MouseLeftButtonDown(
+        object sender,
+        System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source &&
+            PinButton.IsAncestorOf(source))
+        {
+            return;
+        }
+        if (IsPinned &&
+            e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
     [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr handle);
+    private static extern IntPtr MonitorFromPoint(
+        NativePoint point,
+        uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(
+        IntPtr monitor,
+        int dpiType,
+        out uint dpiX,
+        out uint dpiY);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -136,6 +213,13 @@ public partial class TrayFlyoutWindow : Window
     private sealed record TrayFlyoutItem(
         CalendarEvent Event,
         string Label);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
