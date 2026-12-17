@@ -198,23 +198,6 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-                <Thumb x:Name="ResizeGrip"
-                       Width="18"
-                       Height="18"
-                       HorizontalAlignment="Right"
-                       VerticalAlignment="Bottom"
-                       Cursor="SizeNWSE"
-                       DragDelta="ResizeGrip_DragDelta"
-                       Visibility="Collapsed">
-                    <Thumb.Template>
-                        <ControlTemplate TargetType="Thumb">
-                            <Path Margin="3"
-                                  Data="M 0 12 L 12 0 M 5 12 L 12 5 M 10 12 L 12 10"
-                                  Stroke="{DynamicResource MutedBrush}"
-                                  StrokeThickness="1.25"/>
-                        </ControlTemplate>
-                    </Thumb.Template>
-                </Thumb>
             </Grid>
         </Grid>
     </Border>
