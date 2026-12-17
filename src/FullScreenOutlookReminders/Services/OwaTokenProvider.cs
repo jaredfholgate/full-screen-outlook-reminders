@@ -10,13 +10,6 @@ using CoreWebView2 = Microsoft.Web.WebView2.Core.CoreWebView2;
 
 namespace FullScreenOutlookReminders.Services;
 
-public interface IOutlookTokenProvider : IDisposable
-{
-    string Host { get; }
-    Task<string> GetTokenAsync();
-    void Invalidate();
-}
-
 // Adapted from shanselman/opencalendarcompanion src/Companion.Core/OwaTokenProvider.cs.
 // Copyright (c) 2026 Scott Hanselman. Licensed under the MIT License; see THIRD-PARTY-NOTICES.txt.
 public sealed class OwaTokenProvider(string profilePath) : IOutlookTokenProvider

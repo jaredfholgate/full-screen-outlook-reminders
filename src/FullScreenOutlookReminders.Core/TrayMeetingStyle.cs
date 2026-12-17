@@ -46,4 +46,8 @@ public static class TrayMeetingStyle
             "LIGHTRED" => "#FC8181",
             _ => null,
         };
+
+    public static string? RowColor(CalendarEvent calendarEvent) =>
+        calendarEvent.CategoryColor ??
+        CalendarColor(calendarEvent.CalendarColor);
 }

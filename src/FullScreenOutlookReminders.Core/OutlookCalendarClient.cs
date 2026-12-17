@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FullScreenOutlookReminders.Core;
 
@@ -10,8 +11,10 @@ namespace FullScreenOutlookReminders.Services;
 public sealed class OutlookCalendarClient
 {
     private const int MaxEvents = 2000;
+    private static readonly TimeSpan CategoryLookupTimeout =
+        TimeSpan.FromSeconds(3);
     private const string Select =
-        "Id,Subject,Start,End,IsAllDay,IsCancelled,IsOrganizer,ResponseStatus,Location,Organizer,OnlineMeeting,OnlineMeetingUrl,BodyPreview,WebLink";
+        "Id,Subject,Start,End,IsAllDay,IsCancelled,IsOrganizer,ResponseStatus,Location,Organizer,OnlineMeeting,OnlineMeetingUrl,BodyPreview,WebLink,Categories";
 
     private readonly IOutlookTokenProvider tokens;
     private readonly HttpClient http;
@@ -47,6 +50,9 @@ public sealed class OutlookCalendarClient
         {
             throw new InvalidDataException("Outlook returned an unsupported API origin.");
         }
+        var categoryColors = await GetCategoryColorsAsync(
+            apiHost,
+            cancellationToken);
         var defaultCalendar = calendars.FirstOrDefault(calendar => calendar.IsDefault);
         var events = new List<CalendarEvent>();
         events.AddRange(await GetCalendarEventsAsync(
@@ -54,6 +60,7 @@ public sealed class OutlookCalendarClient
             calendarId: null,
             calendarName: null,
             calendarColor: defaultCalendar?.Color,
+            categoryColors,
             cancellationToken));
         var defaultId = defaultCalendar?.Id;
         var failures = new List<string>();
@@ -70,6 +77,7 @@ public sealed class OutlookCalendarClient
                     calendarId,
                     calendar?.Name ?? "Selected calendar",
                     calendar?.Color,
+                    categoryColors,
                     cancellationToken));
             }
             catch (OperationCanceledException)
@@ -138,6 +146,7 @@ public sealed class OutlookCalendarClient
         string? calendarId,
         string? calendarName,
         string? calendarColor,
+        IReadOnlyDictionary<string, string> categoryColors,
         CancellationToken cancellationToken)
     {
         string? next = startUrl;
@@ -148,7 +157,7 @@ public sealed class OutlookCalendarClient
             var json = result.Json;
             foreach (var item in json["value"]!.AsArray())
             {
-                if (Map(item!, tokens.Host) is { } calendarEvent)
+                if (Map(item!, tokens.Host, categoryColors) is { } calendarEvent)
                 {
                     events.Add(calendarEvent with
                     {
@@ -161,6 +170,57 @@ public sealed class OutlookCalendarClient
             next = PagedRequests.Next(json, result.Url, events.Count, MaxEvents);
         }
         return events;
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>>
+        GetCategoryColorsAsync(
+            Uri apiHost,
+            CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+            timeout.CancelAfter(CategoryLookupTimeout);
+            var result = await GetJsonAsync(
+                    new Uri(
+                        apiHost.GetLeftPart(UriPartial.Authority) +
+                        "/api/v2.0/me/MasterCategories"),
+                    timeout.Token);
+            if (result.Json["value"] is not JsonArray values)
+            {
+                return new Dictionary<string, string>();
+            }
+            var categories = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var value in values)
+            {
+                var displayName = value?["DisplayName"]?
+                    .GetValue<string>();
+                var color = value?["Color"]?
+                    .GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(displayName) &&
+                    !string.IsNullOrWhiteSpace(color))
+                {
+                    categories[displayName] = color;
+                }
+            }
+            return categories;
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (
+            ex is OperationCanceledException or
+            HttpRequestException or
+            JsonException or
+            InvalidDataException or
+            InvalidOperationException)
+        {
+            return new Dictionary<string, string>();
+        }
     }
 
     private async Task<(JsonNode Json, Uri Url)> GetJsonAsync(
@@ -209,10 +269,10 @@ public sealed class OutlookCalendarClient
                         continue;
                     }
                     response.EnsureSuccessStatusCode();
-                    return (
-                        JsonNode.Parse(
-                            await response.Content.ReadAsStringAsync(cancellationToken))!,
-                        current);
+                    var json = JsonNode.Parse(
+                        await response.Content.ReadAsStringAsync(cancellationToken)) ??
+                        throw new JsonException("Outlook returned an empty JSON result.");
+                    return (json, current);
                 }
             }
         }
@@ -226,7 +286,10 @@ public sealed class OutlookCalendarClient
             HttpStatusCode.TemporaryRedirect or
             (HttpStatusCode)308;
 
-    internal static CalendarEvent? Map(JsonNode item, string? apiHost = null)
+    internal static CalendarEvent? Map(
+        JsonNode item,
+        string? apiHost = null,
+        IReadOnlyDictionary<string, string>? categoryColors = null)
     {
         string? String(params string[] path)
         {
@@ -263,7 +326,18 @@ public sealed class OutlookCalendarClient
                 String("Location", "LocationUri"),
                 String("BodyPreview")),
             M365Origins.CalendarItemUrl(String("WebLink"), id, apiHost),
-            item["IsOrganizer"]?.GetValue<bool>() ?? false);
+            item["IsOrganizer"]?.GetValue<bool>() ?? false,
+            CategoryColor: OutlookCategoryPolicy.ResolveColor(
+                Strings(item["Categories"]),
+                categoryColors));
+
+        static string[] Strings(JsonNode? node) =>
+            node is JsonArray values
+                ? values
+                    .Where(value => value?.GetValueKind() == JsonValueKind.String)
+                    .Select(value => value!.GetValue<string>())
+                    .ToArray()
+                : [];
     }
 
     private static OutlookCalendarInfo? MapCalendar(JsonNode item)

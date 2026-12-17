@@ -10,7 +10,7 @@ a meeting.
 |---|---|---|
 | Show reminders | 1 minute | How long before a meeting to show its reminder. Choose 0-60 minutes or 0-3600 seconds. Minute values must represent a whole number of seconds. |
 | Snooze interval | 1 minute | How long to snooze, from 1 second to 60 minutes. Minute values must represent a whole number of seconds. Snooze is unavailable when there is no later reminder time before the meeting starts. |
-| Events shown in the tray flyout and menu | 10 | Number of current and upcoming eligible events to show, from 1 to 50. Hover over the tray icon to open the flyout, pin and drag it by the header if needed, and select a meeting to open its full-screen reminder. |
+| Events shown in the tray flyout and menu | 10 | Number of current and upcoming eligible events to show, from 1 to 50. Hover over the tray icon to open the flyout, pin and resize or drag it by the header if needed, and select a meeting to open its full-screen reminder. Flyout rows use the event's Outlook category colour when available, falling back to its calendar colour. |
 | Tray icon click | Show full screen next meeting | Choose to show the next meeting, the next or current meeting, Settings, the tray context menu, or the upcoming meetings flyout. |
 | Start with Windows in the background | On | Start Into Focus automatically when you sign in to Windows. |
 | Appearance | Follow system | Choose Follow system, Light, or Dark. |

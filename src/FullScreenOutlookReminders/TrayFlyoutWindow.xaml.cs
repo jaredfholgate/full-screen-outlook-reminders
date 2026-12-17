@@ -220,7 +220,7 @@ public partial class TrayFlyoutWindow : Window
             TrayMeetingStyle.StatusGlyph(meeting),
             status,
             TrayMeetingStyle.StatusColor(meeting),
-            TrayMeetingStyle.CalendarColor(meeting.CalendarColor),
+            TrayMeetingStyle.RowColor(meeting),
             inProgress ? Visibility.Visible : Visibility.Collapsed,
             M365Origins.IsOutlookWebLink(meeting.OutlookWebLink)
                 ? Visibility.Visible
