@@ -321,6 +321,55 @@ public sealed class TraySettingsTests
     }
 
     [Fact]
+    public void CategoryStyle_ResolvesFirstKnownCategoryCaseInsensitively()
+    {
+        var masterCategories = new Dictionary<string, string>
+        {
+            ["Important"] = "Preset0",
+            ["Travel"] = "Preset7",
+        };
+
+        Assert.Equal(
+            "#0078D7",
+            OutlookCategoryPolicy.ResolveColor(
+                ["Unknown", "travel"],
+                masterCategories));
+        Assert.Null(OutlookCategoryPolicy.ResolveColor(
+            ["Unknown", "No color"],
+            masterCategories));
+    }
+
+    [Theory]
+    [InlineData("None", null)]
+    [InlineData("Preset0", "#E74856")]
+    [InlineData("preset12", "#7A7574")]
+    [InlineData("PRESET24", "#750B1C")]
+    [InlineData("Preset25", null)]
+    public void CategoryStyle_MapsSupportedOutlookPresets(
+        string preset,
+        string? expected) =>
+        Assert.Equal(expected, OutlookCategoryPolicy.PresetColor(preset));
+
+    [Fact]
+    public void TrayMeetingStyle_PrefersCategoryThenCalendarColour()
+    {
+        var meeting = Event("colour", Now, Now.AddMinutes(30)) with
+        {
+            CalendarColor = "LightBlue",
+        };
+
+        Assert.Equal(
+            "#7BAAF7",
+            TrayMeetingStyle.RowColor(meeting));
+        Assert.Equal(
+            "#E74856",
+            TrayMeetingStyle.RowColor(meeting with
+            {
+                CategoryColor = "#E74856",
+            }));
+    }
+
+    [Fact]
     public async Task TrayFlyoutStateStore_RoundTripsBounds()
     {
         var directory = Path.Combine(

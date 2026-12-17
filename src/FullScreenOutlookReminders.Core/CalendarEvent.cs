@@ -15,7 +15,8 @@ public sealed record CalendarEvent(
     bool IsOrganizer = false,
     string? CalendarId = null,
     string? CalendarName = null,
-    string? CalendarColor = null);
+    string? CalendarColor = null,
+    string? CategoryColor = null);
 
 public sealed record OutlookCalendarInfo(
     string Id,
