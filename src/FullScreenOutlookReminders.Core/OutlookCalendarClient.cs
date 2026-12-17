@@ -11,6 +11,8 @@ namespace FullScreenOutlookReminders.Services;
 public sealed class OutlookCalendarClient
 {
     private const int MaxEvents = 2000;
+    private static readonly TimeSpan CategoryLookupTimeout =
+        TimeSpan.FromSeconds(3);
     private const string Select =
         "Id,Subject,Start,End,IsAllDay,IsCancelled,IsOrganizer,ResponseStatus,Location,Organizer,OnlineMeeting,OnlineMeetingUrl,BodyPreview,WebLink,Categories";
 
@@ -177,11 +179,14 @@ public sealed class OutlookCalendarClient
     {
         try
         {
-            var result = await GetJsonAsync(
-                new Uri(
-                    apiHost.GetLeftPart(UriPartial.Authority) +
-                    "/api/v2.0/me/MasterCategories"),
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
+            timeout.CancelAfter(CategoryLookupTimeout);
+            var result = await GetJsonAsync(
+                    new Uri(
+                        apiHost.GetLeftPart(UriPartial.Authority) +
+                        "/api/v2.0/me/MasterCategories"),
+                    timeout.Token);
             if (result.Json["value"] is not JsonArray values)
             {
                 return new Dictionary<string, string>();
@@ -264,10 +269,10 @@ public sealed class OutlookCalendarClient
                         continue;
                     }
                     response.EnsureSuccessStatusCode();
-                    return (
-                        JsonNode.Parse(
-                            await response.Content.ReadAsStringAsync(cancellationToken))!,
-                        current);
+                    var json = JsonNode.Parse(
+                        await response.Content.ReadAsStringAsync(cancellationToken)) ??
+                        throw new JsonException("Outlook returned an empty JSON result.");
+                    return (json, current);
                 }
             }
         }
