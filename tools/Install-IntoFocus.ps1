@@ -3,6 +3,8 @@ param(
     [string]$Version,
     [string]$DataDirectory,
     [switch]$NoStart,
+    [switch]$DesktopShortcut,
+    [switch]$StartMenuShortcut,
     [switch]$SelfTest
 )
 
@@ -497,6 +499,129 @@ function Install-StagedFiles(
     }
 }
 
+function Set-IntoFocusShortcut(
+    [string]$Path,
+    [string]$TargetPath,
+    [string]$Arguments)
+{
+    if (-not (Test-Path -LiteralPath $TargetPath -PathType Leaf))
+    {
+        throw "The shortcut target does not exist: $TargetPath"
+    }
+    $directory = Split-Path -Parent $Path
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    $temporaryPath = Join-Path $directory (
+        '.into-focus-shortcut-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+    try
+    {
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($temporaryPath)
+        $shortcut.TargetPath = $TargetPath
+        $shortcut.Arguments = $Arguments
+        $shortcut.WorkingDirectory = Split-Path -Parent $TargetPath
+        $shortcut.IconLocation = "$TargetPath,0"
+        $shortcut.Description = 'Into Focus'
+        $shortcut.Save()
+        Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    }
+    finally
+    {
+        Remove-Item -LiteralPath $temporaryPath -Force `
+            -ErrorAction SilentlyContinue
+    }
+}
+
+function Update-IntoFocusShortcuts(
+    [string]$TargetPath,
+    [switch]$CreateDesktopShortcut,
+    [string]$DesktopDirectory,
+    [switch]$CreateStartMenuShortcut,
+    [string]$StartMenuProgramsDirectory)
+{
+    $requests = @()
+    if ($CreateDesktopShortcut)
+    {
+        if ([string]::IsNullOrWhiteSpace($DesktopDirectory))
+        {
+            throw 'The current-user Desktop folder is unavailable.'
+        }
+        $requests += [pscustomobject]@{
+            Path = Join-Path $DesktopDirectory 'Into Focus.lnk'
+        }
+    }
+    if ($CreateStartMenuShortcut)
+    {
+        if ([string]::IsNullOrWhiteSpace($StartMenuProgramsDirectory))
+        {
+            throw 'The current-user Start menu folder is unavailable.'
+        }
+        $requests += [pscustomobject]@{
+            Path = Join-Path $StartMenuProgramsDirectory 'Into Focus.lnk'
+        }
+    }
+    if ($requests.Count -eq 0)
+    {
+        return
+    }
+
+    $states = @()
+    try
+    {
+        foreach ($request in $requests)
+        {
+            $backup = $null
+            $existed = Test-Path -LiteralPath $request.Path -PathType Leaf
+            if ($existed)
+            {
+                $backup = $request.Path + '.backup-' +
+                    [Guid]::NewGuid().ToString('N')
+                Copy-Item -LiteralPath $request.Path `
+                    -Destination $backup -Force
+            }
+            $states += [pscustomobject]@{
+                Path = $request.Path
+                Existed = $existed
+                Backup = $backup
+            }
+        }
+        foreach ($request in $requests)
+        {
+            Set-IntoFocusShortcut `
+                $request.Path `
+                $TargetPath `
+                '--supervisor'
+        }
+    }
+    catch
+    {
+        foreach ($state in $states)
+        {
+            if ($state.Existed)
+            {
+                Copy-Item -LiteralPath $state.Backup `
+                    -Destination $state.Path -Force
+            }
+            else
+            {
+                Remove-Item -LiteralPath $state.Path -Force `
+                    -ErrorAction SilentlyContinue
+            }
+        }
+        throw
+    }
+    finally
+    {
+        foreach ($state in $states)
+        {
+            if ($null -ne $state.Backup)
+            {
+                Remove-Item -LiteralPath $state.Backup -Force `
+                    -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 function New-TestArchive(
     [string]$Path,
     [string[]]$Entries,
@@ -701,6 +826,59 @@ function Invoke-SelfTest
             'existing settings')
         {
             throw 'Successful reinstall changed files outside the package.'
+        }
+        $shortcutExecutable = Join-Path $installed $Executable
+        $desktop = Join-Path $root 'redirected-desktop'
+        $startMenuPrograms = Join-Path $root 'start-menu\Programs'
+        Update-IntoFocusShortcuts `
+            $shortcutExecutable `
+            -DesktopDirectory $desktop `
+            -StartMenuProgramsDirectory $startMenuPrograms
+        if ((Test-Path -LiteralPath $desktop) -or
+            (Test-Path -LiteralPath $startMenuPrograms))
+        {
+            throw 'Shortcuts were created without opt-in switches.'
+        }
+        Update-IntoFocusShortcuts `
+            $shortcutExecutable `
+            -CreateDesktopShortcut `
+            -DesktopDirectory $desktop `
+            -StartMenuProgramsDirectory $startMenuPrograms
+        $desktopShortcut = Join-Path $desktop 'Into Focus.lnk'
+        $startMenuShortcut = Join-Path $startMenuPrograms 'Into Focus.lnk'
+        if (-not (Test-Path -LiteralPath $desktopShortcut -PathType Leaf) -or
+            (Test-Path -LiteralPath $startMenuShortcut))
+        {
+            throw 'Desktop and Start menu shortcut switches were not independent.'
+        }
+        Set-IntoFocusShortcut $startMenuShortcut `
+            $shortcutExecutable '--background'
+        Update-IntoFocusShortcuts `
+            $shortcutExecutable `
+            -CreateDesktopShortcut `
+            -DesktopDirectory $desktop `
+            -StartMenuProgramsDirectory $startMenuPrograms
+        $shell = New-Object -ComObject WScript.Shell
+        if ($shell.CreateShortcut($startMenuShortcut).Arguments -ne
+            '--background')
+        {
+            throw 'Updating only the Desktop shortcut changed the Start menu shortcut.'
+        }
+        Update-IntoFocusShortcuts `
+            $shortcutExecutable `
+            -CreateDesktopShortcut `
+            -DesktopDirectory $desktop `
+            -CreateStartMenuShortcut `
+            -StartMenuProgramsDirectory $startMenuPrograms
+        foreach ($shortcutPath in @($desktopShortcut, $startMenuShortcut))
+        {
+            $shortcut = $shell.CreateShortcut($shortcutPath)
+            if ($shortcut.TargetPath -ine $shortcutExecutable -or
+                $shortcut.Arguments -ne '--supervisor' -or
+                $shortcut.WorkingDirectory -ine $installed)
+            {
+                throw "The shortcut target or arguments are incorrect: $shortcutPath"
+            }
         }
         $probeProcess = Start-IndependentProcess (
             [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -965,6 +1143,28 @@ try
         }
         throw
     }
+
+    $desktopDirectory =
+        [Environment]::GetFolderPath(
+            [Environment+SpecialFolder]::DesktopDirectory)
+    $startMenuDirectory =
+        [Environment]::GetFolderPath(
+            [Environment+SpecialFolder]::StartMenu)
+    $startMenuProgramsDirectory = if (
+        -not [string]::IsNullOrWhiteSpace($startMenuDirectory))
+    {
+        Join-Path $startMenuDirectory 'Programs'
+    }
+    else
+    {
+        $null
+    }
+    Update-IntoFocusShortcuts `
+        $installedExecutable `
+        -CreateDesktopShortcut:$DesktopShortcut `
+        -DesktopDirectory $desktopDirectory `
+        -CreateStartMenuShortcut:$StartMenuShortcut `
+        -StartMenuProgramsDirectory $startMenuProgramsDirectory
 
     Write-Output "Installed Into Focus $tag for $rid at $InstallDirectory with data at $resolvedDataDirectory."
 }

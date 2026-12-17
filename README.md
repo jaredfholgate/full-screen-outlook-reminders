@@ -21,7 +21,7 @@ You need Windows 10 or 11 (x64 or ARM64), the [Microsoft Edge WebView2 Runtime](
    & .\Install-IntoFocus.ps1
    ```
 
-The installer downloads and verifies the latest stable release and installs it for your Windows user. It starts the app unless you pass `-NoStart`. To install a specific release or select a data folder, use `-Version vX.Y.Z` or `-DataDirectory 'D:\Into Focus Data'`.
+The installer downloads and verifies the latest stable release and installs it for your Windows user. It starts the app unless you pass `-NoStart`. To install a specific release or select a data folder, use `-Version vX.Y.Z` or `-DataDirectory 'D:\Into Focus Data'`. Add `-DesktopShortcut`, `-StartMenuShortcut`, or both to create current-user shortcuts. Shortcut links launch the installed app with `--supervisor`; omitting a switch leaves any existing shortcut unchanged.
 
 The app is unsigned, so Windows may show an unknown-publisher or SmartScreen warning. Continue only after verifying the repository, release, and checksum; checksums verify integrity, not the publisher.
 
